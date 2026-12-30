@@ -21,16 +21,28 @@
 <div align="center">
 <table>
   <tr>
-    <td align="center"><b>Главная и «Моя волна»</b></td>
-    <td align="center"><b>Полноэкранный плеер</b></td>
-    <td align="center"><b>Поиск и жанры</b></td>
-    <td align="center"><b>Медиатека</b></td>
+    <td align="center"><b>Обзор и «Умная волна»</b></td>
+    <td align="center"><b>«Микс дня» и 3D-волна</b></td>
+    <td align="center"><b>Плеер</b></td>
+    <td align="center"><b>Текст песни</b></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/home.png" width="210" alt="Главная"/></td>
-    <td><img src="docs/screenshots/player.png" width="210" alt="Плеер"/></td>
-    <td><img src="docs/screenshots/search.png" width="210" alt="Поиск"/></td>
-    <td><img src="docs/screenshots/library.png" width="210" alt="Медиатека"/></td>
+    <td><img src="docs/screenshots/home.jpg" width="205" alt="Обзор"/></td>
+    <td><img src="docs/screenshots/mix.jpg" width="205" alt="Микс дня"/></td>
+    <td><img src="docs/screenshots/player.jpg" width="205" alt="Плеер"/></td>
+    <td><img src="docs/screenshots/lyrics.jpg" width="205" alt="Текст песни"/></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Поиск и настроения</b></td>
+    <td align="center"><b>Медиатека</b></td>
+    <td align="center"><b>Настройки и кастомизация</b></td>
+    <td align="center"><b>О проекте</b></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/search.jpg" width="205" alt="Поиск"/></td>
+    <td><img src="docs/screenshots/library.jpg" width="205" alt="Медиатека"/></td>
+    <td><img src="docs/screenshots/settings.jpg" width="205" alt="Настройки"/></td>
+    <td><img src="docs/screenshots/about.jpg" width="205" alt="О проекте"/></td>
   </tr>
 </table>
 </div>
