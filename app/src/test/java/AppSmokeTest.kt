@@ -225,8 +225,11 @@ class AppSmokeTest {
         org.junit.Assert.assertTrue(vm.taste.value.onboarded)
         org.junit.Assert.assertTrue("Русский рэп" in vm.taste.value.favoriteGenres)
         org.junit.Assert.assertTrue("Скриптонит" in vm.taste.value.favoriteArtists)
-        // reopen via the "Настроить волну" button on the home card
-        text("Настроить волну")
+        // reopen via the "Настроить" button on the Smart Wave hero & test mood chips
+        text("Бодрое")
+        text("Ночное")
+        text("Твой вайб")
+        text("Настроить")
         shows("Мой вайб")
         text("Пропустить")
     }

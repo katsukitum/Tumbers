@@ -17,9 +17,10 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.palette.graphics.Palette
-import app.muse.mobile.domain.BlissEngine
 import app.muse.mobile.domain.ContentFilter
 import app.muse.mobile.domain.Entry
+import app.muse.mobile.domain.TroiContext
+import app.muse.mobile.domain.TroiEngine
 import app.muse.mobile.playback.Bass
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -31,7 +32,10 @@ import kotlin.random.Random
 internal fun mixFrom(entries:List<Entry>,day:Long):List<Entry>{
     val clean=ContentFilter.filter(entries).distinctBy{it.url}.shuffled(Random(day))
     val seed=clean.firstOrNull()?:return emptyList()
-    return listOf(seed)+BlissEngine.songToSong(seed,clean.drop(1),limit=(clean.size-1).coerceAtLeast(0))
+    val rest=clean.drop(1)
+    val troi=TroiEngine.runPatch(rest,TroiContext(seed=seed,limit=rest.size))
+    val seen=troi.map{it.url}.toSet()+seed.url
+    return listOf(seed)+troi+rest.filterNot{it.url in seen}
 }
 
 @Composable

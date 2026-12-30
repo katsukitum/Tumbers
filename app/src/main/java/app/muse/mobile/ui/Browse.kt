@@ -151,28 +151,120 @@ private fun Pick(e:Entry,short:Boolean,modifier:Modifier,play:()->Unit){
     }
 }
 
+@Composable
+private fun SmartWaveHero(
+    preset:TroiPreset,
+    onPlay:()->Unit,
+    onConfigure:()->Unit,
+    onSelectPreset:(TroiPreset)->Unit
+){
+    val glowTint=lerp(Color(0xff16a078),mint,.35f)
+    val phase by rememberInfiniteTransition(label="waveOrb").animateFloat(
+        0f,(2.0*PI).toFloat(),
+        infiniteRepeatable(tween(9000,easing=LinearEasing),RepeatMode.Restart),label="orbPhase"
+    )
+    val pulse=remember{Animatable(0f)}
+    val scope=rememberCoroutineScope()
+    fun triggerPlay(){
+        scope.launch{
+            pulse.snapTo(1f)
+            pulse.animateTo(0f,tween(700,easing=FastOutSlowInEasing))
+        }
+        onPlay()
+    }
+    Column(Modifier.fillMaxWidth().padding(top=10.dp),horizontalAlignment=Alignment.CenterHorizontally){
+        Box(
+            Modifier.fillMaxWidth().height(232.dp).drawBehind{
+                val cx=size.width*.5f
+                val cy=size.height*.48f
+                val boost=1f+pulse.value*.16f
+                val r=minOf(size.width,size.height)*.62f*boost
+                drawCircle(
+                    Brush.radialGradient(
+                        listOf(
+                            glowTint.copy(alpha=.58f+pulse.value*.18f),
+                            glowTint.copy(alpha=.24f),
+                            Color.Transparent
+                        ),
+                        Offset(cx,cy),r
+                    ),
+                    r,Offset(cx,cy)
+                )
+                // Soft drifting luminous particles around the glowing orb
+                for(i in 0 until 24){
+                    val a=(i*2.39996f)+phase*(if(i%2==0).35f else -.25f)
+                    val dist=(0.24f+0.68f*((i*37%100)/100f))*r*1.05f
+                    val px=cx+cos(a)*dist*1.12f
+                    val py=cy+sin(a)*dist*.82f
+                    val twinkle=.25f+.75f*((sin(phase*2f+i*1.3f)+1f)*.5f)
+                    val pr=(1.0f+(i%3)*0.85f).dp.toPx()
+                    drawCircle(Color.White.copy(alpha=twinkle*.72f),pr,Offset(px,py))
+                }
+            },
+            contentAlignment=Alignment.Center
+        ){
+            Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
+                Row(
+                    Modifier.clip(CircleShape)
+                        .background(Color.White.copy(.06f))
+                        .bounce("Умная волна"){triggerPlay()}
+                        .padding(start=8.dp,end=20.dp,top=6.dp,bottom=6.dp),
+                    verticalAlignment=Alignment.CenterVertically,
+                    horizontalArrangement=Arrangement.spacedBy(14.dp)
+                ){
+                    Box(Modifier.size(52.dp).clip(CircleShape).background(Color.White),contentAlignment=Alignment.Center){
+                        Glyph("play",Color(0xff0f1211))
+                    }
+                    Text("Умная волна",style=title.copy(fontSize=26.sp,fontWeight=FontWeight.Black,letterSpacing=(-.5).sp),color=Color.White)
+                }
+                Text("По лайкам, истории и твоему вайбу",fontSize=13.sp,color=Color.White.copy(.72f))
+                Row(
+                    Modifier.clip(CircleShape)
+                        .background(Color.White.copy(.09f))
+                        .border(1.dp,Color.White.copy(.18f),CircleShape)
+                        .bounce("Настроить",onConfigure)
+                        .padding(horizontal=18.dp,vertical=9.dp),
+                    verticalAlignment=Alignment.CenterVertically,
+                    horizontalArrangement=Arrangement.spacedBy(8.dp)
+                ){
+                    ToolIcon("tune",Color.White)
+                    Text("Настроить",fontSize=14.sp,fontWeight=FontWeight.ExtraBold,color=Color.White)
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top=2.dp,bottom=6.dp),
+            horizontalArrangement=Arrangement.spacedBy(8.dp)
+        ){
+            TroiPreset.entries.forEach{item->
+                val active=item==preset
+                Box(
+                    Modifier.clip(CircleShape)
+                        .background(if(active)Color.White else Color(0xff181b1e))
+                        .border(1.dp,if(active)Color.White else Color.White.copy(.14f),CircleShape)
+                        .bounce(item.label){onSelectPreset(item)}
+                        .padding(horizontal=16.dp,vertical=9.dp),
+                    contentAlignment=Alignment.Center
+                ){
+                    Text(item.label,fontSize=13.sp,fontWeight=FontWeight.ExtraBold,color=if(active)ink else Color.White)
+                }
+            }
+        }
+    }
+}
+
 fun LazyListScope.home(vm:PlayerModel,all:List<Entry>,picks:List<Entry>,history:List<Entry>,state:LazyListState,
     style:Appearance,browse:(String)->Unit,add:()->Unit,openVibe:()->Unit,podcast:Boolean){
     item("search"){SearchBar("",null){browse("")}}
     if(!podcast)revealItem("smart",state,style.reveal){
         val candidates=all.filter{it.source!=Source.Local}
-        Column(Modifier.fillMaxWidth().padding(top=14.dp).surface(22,mint.copy(.17f)).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-            Row(Modifier.fillMaxWidth().bounce("Умная волна"){
-                if(!vm.personalWave(candidates))browse("русский рэп новинки 2026")
-            },verticalAlignment=Alignment.CenterVertically){
-                ToolIcon("eq",mint)
-                Column(Modifier.weight(1f).padding(horizontal=14.dp)){
-                    Text("Умная волна",style=title)
-                    Text("По лайкам, истории и твоему вайбу",fontSize=12.sp,color=muted)
-                }
-                Glyph("play",mint)
-            }
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.End){
-                Text("Настроить волну",Modifier.clip(CircleShape).background(Color.White.copy(.12f))
-                    .bounce("Настроить волну",openVibe).padding(horizontal=14.dp,vertical=8.dp),
-                    fontSize=12.sp,fontWeight=FontWeight.ExtraBold,color=Color.White)
-            }
-        }
+        val activePreset by vm.wavePreset.collectAsStateWithLifecycle()
+        SmartWaveHero(
+            preset=activePreset,
+            onPlay={if(!vm.personalWave(candidates))browse(activePreset.queries.first())},
+            onConfigure=openVibe,
+            onSelectPreset={vm.selectWavePreset(it)}
+        )
     }
     revealItem("artists",state,style.reveal){
         LazyRow(Modifier.padding(top=22.dp),horizontalArrangement=Arrangement.spacedBy(13.dp)){

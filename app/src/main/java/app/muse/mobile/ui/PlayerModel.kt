@@ -53,7 +53,15 @@ class PlayerModel @Inject constructor(
     }
     val blocked=MutableStateFlow(prefs.getStringSet("blocked",emptySet()).orEmpty())
     val taste=MutableStateFlow(TasteEngine.fromJson(prefs.getString("taste_profile",null)))
+    val wavePreset=MutableStateFlow(TroiPreset.byOrdinal(prefs.getInt("wave_preset",0)))
     private var lastCompletedUrl:String=""
+    fun selectWavePreset(preset:TroiPreset){
+        if(wavePreset.value==preset)return
+        wavePreset.value=preset
+        prefs.edit().putInt("wave_preset",preset.ordinal).apply()
+        picks.value=emptyList()
+        discover()
+    }
     private fun saveTaste(next:TasteState){
         taste.value=next
         prefs.edit().putString("taste_profile",TasteEngine.toJson(next)).apply()
@@ -149,12 +157,13 @@ class PlayerModel @Inject constructor(
     fun personalWave(candidates:List<Entry>):Boolean{
         val recent=history.value.take(12)
         val profile=taste.value
+        val preset=wavePreset.value
         val skips=prefs.getString("skips","").orEmpty().lines().toSet()+profile.rejectedKeys
         val pool=candidates.filter{ContentFilter.isAllowed(it) && it.songKey() !in skips && it.url !in blocked.value}
         val seed=(pool.filter{it in liked.value && it !in recent}.ifEmpty{pool.filterNot{it in recent}}.ifEmpty{pool})
             .sortedByDescending{TasteEngine.score(profile,it)}
             .take(10).randomOrNull()?:return false
-        val initial=Radio.select(seed,pool,recent,liked.value,skips,blocked.value,profile).take(4)
+        val initial=Radio.select(seed,pool,recent,liked.value,skips,blocked.value,profile,preset).take(4)
         wave(true)
         controller?.repeatMode=Player.REPEAT_MODE_OFF
         controller?.shuffleModeEnabled=false
@@ -232,8 +241,9 @@ class PlayerModel @Inject constructor(
             browsing.value=true
             try {
                 val profile=taste.value
+                val preset=wavePreset.value
                 val queries=if(shows)listOf("подкаст новый выпуск")
-                else TasteEngine.discoveryQueries(profile,liked.value,history.value).shuffled().take(3)
+                else TroiEngine.patchQueries(preset,profile,liked.value,history.value).shuffled().take(3)
                 val collected=java.util.Collections.synchronizedList(mutableListOf<Entry>())
                 coroutineScope{
                     queries.map{query->

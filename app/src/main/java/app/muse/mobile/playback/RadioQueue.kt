@@ -18,7 +18,8 @@ suspend fun recommendations(catalog:Catalog,prefs:SharedPreferences,seed:Entry,p
     val likes=prefs.entries("liked")
     val recent=prefs.entries("history").take(22)
     val taste=TasteEngine.fromJson(prefs.getString("taste_profile",null))
-    val terms=TasteEngine.waveQueries(taste,seed,likes,recent)
+    val preset=TroiPreset.byOrdinal(prefs.getInt("wave_preset",0))
+    val terms=TroiEngine.patchQueries(preset,taste,likes,recent,seed)
     val hits=terms.map{q->async{
         val rows=mutableListOf<Entry>()
         try{withTimeoutOrNull(5500){catalog.search(q,Kind.Track).collect{rows+=ContentFilter.filter(it.entries)}}}
@@ -27,6 +28,6 @@ suspend fun recommendations(catalog:Catalog,prefs:SharedPreferences,seed:Entry,p
     }}.awaitAll().flatten()
     val blocked=prefs.getStringSet("blocked",emptySet()).orEmpty()
     val skipped=prefs.getString("skips","").orEmpty().lines().toSet()+taste.rejectedKeys
-    fun choose(history:List<Entry>)=Radio.select(seed,hits+likes,history,likes,skipped,blocked,taste)
+    fun choose(history:List<Entry>)=Radio.select(seed,hits+likes,history,likes,skipped,blocked,taste,preset)
     choose(played.takeLast(40)+recent).ifEmpty{choose(played.takeLast(6)+recent.take(6))}
 }
