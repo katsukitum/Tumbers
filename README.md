@@ -4,13 +4,13 @@
 
 **Нативный музыкальный плеер для Android на Kotlin, Jetpack Compose и Media3**
 
-![Version](https://img.shields.io/badge/version-3.3-1ed760?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-3.4-1ed760?style=for-the-badge)
 ![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-3ddc84?style=for-the-badge&logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.1-7f52ff?style=for-the-badge&logo=kotlin&logoColor=white)
 ![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285f4?style=for-the-badge)
-![Tests](https://img.shields.io/badge/Unit%20%26%20UI%20Tests-51%20passed-success?style=for-the-badge)
+![Tests](https://img.shields.io/badge/Unit%20%26%20UI%20Tests-54%20passed-success?style=for-the-badge)
 
-[**Скачать Tumbers 3.3 APK**](https://github.com/katsukitum/Tumbers/releases/latest)
+[**Скачать Tumbers 3.4 APK**](https://github.com/katsukitum/Tumbers/releases/latest)
 
 </div>
 
@@ -58,6 +58,7 @@
 - **Гибкая кастомизация:** темы (AMOLED / Графит / Тёплый), динамический акцент из обложки, пиксельный режим, настройка разделов Главной, обложки и перемотки.
 
 ### Умные рекомендации и фильтрация
+- **Акустический подбор в стиле [bliss-rs](https://github.com/Polochon-street/bliss-rs):** 10-мерный вектор признаков трека (темп, ZCR, спектральная яркость, громкость, бас, теплота, электронность) + взвешенная дистанция Махаланобиса (`closestToSongs` и жадная цепочка `songToSong`) для максимально плавных переходов между треками в «Умной волне» и «Миксе дня».
 - **Персональный движок вкусов (Taste Profile Engine):** локально обучается на действиях пользователя — лайк (`+5`), дослушивание `>80%` (`+3`), быстрый пропуск `<15 сек` или дизлайк (`-10` с постоянным исключением трека).
 - **Онбординг «Мой вайб» и «Настроить волну»:** тёмная шторка выбора любимых жанров и 3–5 артистов — мгновенно перестраивает Главную и «Умную волну».
 - **Региональная и языковая фильтрация (RU Lock + Blacklist):** локаль запросов `hl=ru`, `gl=RU` и автоматический чёрный список нерелевантных алфавитов/лейблов на уровне парсера и выдачи.
@@ -86,12 +87,20 @@
 ## Структура проекта
 
 - `app/` — Android-приложение (Jetpack Compose, Hilt, DataStore, Media3):
-  - `domain/` — модели, `ContentFilter`, `TasteProfile`, `Radio`, `Matching`, `Channels`
+  - `domain/` — модели, `BlissEngine` (акустическая близость и цепочки треков), `ContentFilter`, `TasteProfile`, `Radio`, `Matching`, `Channels`
   - `data/` — `AudioExtractorRepository`, кэш ссылок
   - `playback/` — `PlaybackService`, `LazyAudioSource`, `Continuity`, `Effects`, `RadioQueue`
   - `ui/` — `PlayerScreen`, `PlayerSheet`, `Mix` (3D-волна), `Lyrics`, `VibeSheet`, `Browse`, `Settings`, `Appearance`
 - `pipe/` — изолированный модуль извлечения аудиопотоков и метаданных с локалью `ru/RU`
-- `app/src/test/` — 51 автоматический тест (логика, фильтрация, профиль вкусов и полный UI smoke-тест через Robolectric)
+- `app/src/test/` — 54 автоматических теста (логика, `BlissEngine`, фильтрация, профиль вкусов и полный UI smoke-тест через Robolectric)
+
+---
+
+## Благодарности / Acknowledgements
+
+- [**Polochon-street/bliss-rs**](https://github.com/Polochon-street/bliss-rs) (`GNU GPLv3`) — огромная благодарность автору за открытую библиотеку акустического анализа треков и алгоритмы дистанции и плавных подборок (`Tuned` Mahalanobis distance, `closest_to_songs`, `song_to_song`), которые легли в основу движка подборок Tumbers (`BlissEngine`).
+- [**Onest**](https://fonts.google.com/specimen/Onest) (`SIL OFL`) — за выразительную кириллическую типографику.
+- [**NewPipe Extractor**](https://github.com/TeamNewPipe/NewPipeExtractor) (`GNU GPLv3`) и [**AndroidX Media3**](https://github.com/androidx/media).
 
 ---
 

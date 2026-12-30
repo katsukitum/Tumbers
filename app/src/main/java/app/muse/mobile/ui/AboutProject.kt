@@ -104,6 +104,8 @@ fun AboutProject(){
                 context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Email",address))
                 Toast.makeText(context,"Почта скопирована",Toast.LENGTH_SHORT).show()
             }.padding(horizontal=14.dp,vertical=12.dp))
-        Text("v3.1",color=muted,fontSize=12.sp,modifier=Modifier.padding(top=14.dp))
+        Text("Алгоритм подборок и дистанции треков вдохновлён Polochon-street/bliss-rs (GPL-3.0)",
+            Modifier.padding(top=14.dp),fontSize=12.sp,color=muted,textAlign=TextAlign.Center)
+        Text("v3.4",color=muted,fontSize=12.sp,modifier=Modifier.padding(top=8.dp))
     }
 }

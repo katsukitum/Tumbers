@@ -26,18 +26,24 @@ object Radio {
         val result=mutableListOf<Entry>()
         val counts=mutableMapOf<String,Int>()
         var last=seed.artistKey()
+        var lastAnalysis=BlissEngine.analyze(seed)
+        val analyses=pool.associateWith{BlissEngine.analyze(it)}
         while(result.size<8 && pool.isNotEmpty()){
             val explore=result.size%2==1
             val song=pool.maxBy{e->
                 val a=e.artistKey()
+                // bliss-rs tuned Mahalanobis acoustic continuity between consecutive tracks
+                val acousticDistance=BlissEngine.mahalanobisDistance(lastAnalysis,analyses[e]!!)
+                val blissSmoothness=(24f-acousticDistance*10f).toInt().coerceIn(-25,24)
                 (if((a !in familiar)==explore)60 else 0)+(if(a in loved)15 else 0)+
                     (if(e.songKey() in liked)12 else 0)+(if(a==seed.artistKey())8 else 0)+
-                    TasteEngine.score(taste,e)-
+                    TasteEngine.score(taste,e)+blissSmoothness-
                     (counts[a]?:0)*22-(if(a==last)120 else 0)
             }
             pool.remove(song)
             result+=song
             last=song.artistKey()
+            lastAnalysis=analyses[song]!!
             counts[last]=(counts[last]?:0)+1
         }
         return result

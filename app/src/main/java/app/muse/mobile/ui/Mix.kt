@@ -17,6 +17,8 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.palette.graphics.Palette
+import app.muse.mobile.domain.BlissEngine
+import app.muse.mobile.domain.ContentFilter
 import app.muse.mobile.domain.Entry
 import app.muse.mobile.playback.Bass
 import coil.compose.AsyncImage
@@ -26,8 +28,11 @@ import java.time.LocalDate
 import kotlin.math.*
 import kotlin.random.Random
 
-internal fun mixFrom(entries:List<Entry>,day:Long):List<Entry> =
-    entries.distinctBy{it.url}.shuffled(Random(day))
+internal fun mixFrom(entries:List<Entry>,day:Long):List<Entry>{
+    val clean=ContentFilter.filter(entries).distinctBy{it.url}.shuffled(Random(day))
+    val seed=clean.firstOrNull()?:return emptyList()
+    return listOf(seed)+BlissEngine.songToSong(seed,clean.drop(1),limit=(clean.size-1).coerceAtLeast(0))
+}
 
 @Composable
 fun DailyMix(entries:List<Entry>,play:(List<Entry>)->Unit){
