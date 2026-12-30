@@ -112,14 +112,19 @@ private fun Fader(value:Float,range:ClosedFloatingPointRange<Float>,change:(Floa
 fun SoundTools(vm:PlayerModel){
     val player=vm.sessionPlayer?:return
     val preset by ToneControl.selected.collectAsStateWithLifecycle()
+    val speedMode by ToneControl.speedPreset.collectAsStateWithLifecycle()
     var speed by remember{mutableFloatStateOf(player.playbackParameters.speed)}
     var failed by remember{mutableStateOf(false)}
     Text("Эквалайзер",style=title)
     Chips(listOf("Ровно","Бас","Голос","Высокие"),preset){failed=!ToneControl.applyPreset(it)}
     if(failed)Text("Эквалайзер недоступен для текущего аудиовыхода",color=muted)
-    Text("Скорость  ·  %.2f×".format(speed),style=title)
-    Fader(speed,.5f..2f){speed=it;player.setPlaybackSpeed(it)}
-    Text("Вернуть 1×",Modifier.bounce("Сбросить скорость"){speed=1f;player.setPlaybackSpeed(1f)}.padding(14.dp),color=mint)
+    Text("Атмосфера и темп",style=title,modifier=Modifier.padding(top=10.dp))
+    Chips(listOf("Original","Slowed + Reverb","Speed Up"),speedMode){mode->
+        speed=ToneControl.applySpeedMode(mode,player)
+    }
+    Text("Скорость  ·  %.2f×".format(speed),style=title,modifier=Modifier.padding(top=8.dp))
+    Fader(speed,.5f..2f){speed=it;ToneControl.speedPreset.value=0;ToneControl.applyReverb(false);player.setPlaybackSpeed(it)}
+    Text("Вернуть 1×",Modifier.bounce("Сбросить скорость"){speed=ToneControl.applySpeedMode(0,player)}.padding(14.dp),color=mint)
 }
 
 @Composable
@@ -145,7 +150,7 @@ fun MoreTools(e:Entry,vm:PlayerModel,open:(String)->Unit){
         Text(codec+rate)
     }
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceAround){
-        listOf("Плейлист","Умная волна","Поделиться").forEachIndexed{i,name->
+        listOf("Плейлист","Моя волна","Поделиться").forEachIndexed{i,name->
             Column(horizontalAlignment=Alignment.CenterHorizontally){
                 Press(name,{
                     when(i){
@@ -172,9 +177,56 @@ fun MoreTools(e:Entry,vm:PlayerModel,open:(String)->Unit){
     }.padding(vertical=14.dp))
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ArtistTracks(e:Entry,vm:PlayerModel,open:(String)->Unit){
     val songs by produceState<List<Entry>?>(null,e.url){value=vm.artistTracks(e)}
-    if(songs.isNullOrEmpty())Text(if(songs==null)"Ищем…" else "Других записей нет")
-    songs?.forEachIndexed{i,song->Text(song.title,Modifier.fillMaxWidth().bounce(song.title){vm.play(songs.orEmpty(),i);open("")}.padding(vertical=12.dp))}
+    val artistName=remember(e){Matching.artistOf(e).ifBlank{e.by}}
+    Column(Modifier.fillMaxWidth().padding(bottom=16.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(10.dp)){
+        Cover(e,Modifier.size(118.dp).clip(CircleShape))
+        Text(artistName,style=title.copy(fontSize=22.sp,fontWeight=FontWeight.Black))
+        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            Box(Modifier.clip(CircleShape).background(mint).bounce("Слушать волну артиста"){
+                val list=songs.orEmpty().ifEmpty{listOf(e)}
+                vm.play(list,0);vm.startWave(list.first());open("")
+            }.padding(horizontal=18.dp,vertical=11.dp)){
+                Text("Слушать волну артиста",color=ink,fontWeight=FontWeight.Black,fontSize=13.sp)
+            }
+            Box(Modifier.clip(CircleShape).background(panel).bounce("Скрыть артиста"){
+                vm.hideArtist(artistName);open("")
+            }.padding(horizontal=14.dp,vertical=11.dp)){
+                Text("Скрыть",color=Color(0xffff6b6b),fontWeight=FontWeight.ExtraBold,fontSize=13.sp)
+            }
+        }
+    }
+    if(songs==null){
+        Text("Загружаем треки артиста…",color=muted)
+        return
+    }
+    val all=songs.orEmpty()
+    val feats=remember(all){all.filter{TasteEngine.extractFeatArtists(it).isNotEmpty()}}
+    val popular=remember(all,feats){all.filterNot{it in feats}.ifEmpty{all}.take(10)}
+    val similar=remember(all){all.flatMap{TasteEngine.extractFeatArtists(it)}.distinctBy{it.lowercase()}.take(6)}
+
+    Text("Популярные треки",style=title.copy(fontSize=17.sp),modifier=Modifier.padding(top=6.dp,bottom=6.dp))
+    if(popular.isEmpty())Text("Других записей нет",color=muted)
+    popular.forEachIndexed{i,song->
+        Text(song.title,Modifier.fillMaxWidth().bounce(song.title){vm.play(popular,i);open("")}.padding(vertical=11.dp))
+    }
+    if(feats.isNotEmpty()){
+        Text("Фиты и совместные треки",style=title.copy(fontSize=17.sp),modifier=Modifier.padding(top=14.dp,bottom=6.dp))
+        feats.take(8).forEachIndexed{i,song->
+            Text(song.title,Modifier.fillMaxWidth().bounce(song.title){vm.play(feats,i);open("")}.padding(vertical=10.dp),color=Color.White.copy(.9f))
+        }
+    }
+    if(similar.isNotEmpty()){
+        Text("Похожие исполнители",style=title.copy(fontSize=17.sp),modifier=Modifier.padding(top=14.dp,bottom=8.dp))
+        FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            similar.forEach{peer->
+                Box(Modifier.wrapContentWidth().clip(CircleShape).background(panel).bounce(peer){vm.find(peer,Kind.Track);open("")}.padding(horizontal=14.dp,vertical=9.dp)){
+                    Text(peer,maxLines=1,softWrap=false,fontSize=13.sp,color=Color.White)
+                }
+            }
+        }
+    }
 }

@@ -71,24 +71,39 @@ private fun SearchBar(value:String,change:((String)->Unit)?,open:()->Unit){
         else{
             BasicTextField(value,change,singleLine=true,modifier=Modifier.weight(1f),
                 textStyle=TextStyle(color=Color.White,fontFamily=typeface,fontSize=16.sp,fontWeight=FontWeight.ExtraBold,letterSpacing=(-.5).sp),cursorBrush=SolidColor(mint),
-                decorationBox={field->Box{if(value.isEmpty())Text("Трек, артист или плейлист",color=muted,maxLines=1);field()}})
+                decorationBox={field->Box{if(value.isEmpty())Text("Трек, артист или строчка из песни",color=muted,maxLines=1);field()}})
             if(value.isNotEmpty())Press("Очистить",{change("")}){Icon(Icons.Default.Close,null)}
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SearchPane(vm:PlayerModel,s:Search,filter:Int,empty:Boolean,select:(Int)->Unit){
+    val recentSearches by vm.searchHistory.collectAsStateWithLifecycle()
     SearchBar(s.query,{vm.find(it.take(160))}){}
     if(LocalStyle.current.podcasts && !LocalStyle.current.musicOnly)Chips(channels,filter,select)
     if(s.query.isBlank()){
+        if(recentSearches.isNotEmpty()){
+            Row(Modifier.fillMaxWidth().padding(top=10.dp,bottom=6.dp),verticalAlignment=Alignment.CenterVertically){
+                Text("История поиска",style=title.copy(fontSize=16.sp),modifier=Modifier.weight(1f))
+                Text("Очистить",Modifier.bounce("Очистить историю"){vm.clearSearchHistory()}.padding(horizontal=8.dp,vertical=4.dp),fontSize=12.sp,color=mint)
+            }
+            FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                recentSearches.forEach{term->
+                    Box(Modifier.wrapContentWidth().clip(CircleShape).background(panel).bounce(term){vm.find(term,Kind.Track)}.padding(horizontal=14.dp,vertical=8.dp)){
+                        Text(term,maxLines=1,softWrap=false,fontSize=13.sp,color=Color.White)
+                    }
+                }
+            }
+        }
         Text(if(filter==1)"Темы выпусков" else "По настроению",style=title,modifier=Modifier.padding(vertical=14.dp))
-        (if(filter==1)listOf("Наука","Культура","Технологии","История","Кино","Психология") else listOf("Lo-Fi","Phonk","Electronic","Hip-Hop","Ambient","Rock")).chunked(2).forEachIndexed{i,pair->
+        (if(filter==1)listOf("Наука","Культура","Технологии","История","Кино","Психология") else listOf("Lo-Fi","Phonk","Electronic","Hip-Hop","Ambient","Rock","Поп-хиты","Русский рэп")).chunked(2).forEachIndexed{i,pair->
             Rise(i){
                 Row(Modifier.fillMaxWidth().padding(vertical=6.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                    pair.forEachIndexed{j,name->
+                    pair.forEach{name->
                         Box(Modifier.weight(1f).height(116.dp).clip(tile).bounce(name){vm.find(name,Kind.Track)}){
-                            Art((i*2+j)%4,Modifier.fillMaxSize())
+                            GenreArt(name,Modifier.fillMaxSize())
                             Label(name)
                         }
                     }
@@ -152,6 +167,61 @@ private fun Pick(e:Entry,short:Boolean,modifier:Modifier,play:()->Unit){
 }
 
 @Composable
+fun GenreArt(tag:String,modifier:Modifier){
+    val seed=tag.hashCode()
+    val palettes=listOf(
+        Triple(Color(0xff0f2027),Color(0xff203a43),Color(0xff2c5364)),
+        Triple(Color(0xff23074d),Color(0xffcc5333),Color(0xffffb347)),
+        Triple(Color(0xff0b486b),Color(0xff3b8686),Color(0xff79bd9a)),
+        Triple(Color(0xff1a1423),Color(0xff684756),Color(0xffab8476)),
+        Triple(Color(0xff0f0c29),Color(0xff302b63),Color(0xff24243e)),
+        Triple(Color(0xff1f1c2c),Color(0xff928dab),Color(0xff3a2d4c)),
+        Triple(Color(0xff141e30),Color(0xff243b55),Color(0xff1ed760)),
+        Triple(Color(0xff2b0a3d),Color(0xff8e2de2),Color(0xff4a00e0)),
+        Triple(Color(0xff1c1c1c),Color(0xffb31217),Color(0xffe52d27)),
+        Triple(Color(0xff093028),Color(0xff237a57),Color(0xff8ef6c8))
+    )
+    val p=palettes[abs(seed)%palettes.size]
+    val mode=abs(seed/7)%5
+    Canvas(modifier){
+        drawRect(Brush.linearGradient(listOf(p.first,p.second,p.third),Offset.Zero,Offset(size.width,size.height)))
+        when(mode){
+            0->{ // Neon concentric rings
+                for(k in 1..4)drawCircle(Color.White.copy(.14f),size.minDimension*(.16f*k),Offset(size.width*.78f,size.height*.26f),style=Stroke(2.dp.toPx()))
+                drawCircle(p.third.copy(.55f),size.minDimension*.34f,Offset(size.width*.78f,size.height*.26f))
+            }
+            1->{ // Diagonal sound waves
+                for(k in 0..5){
+                    val y0=size.height*(.15f+k*.14f)
+                    drawLine(Color.White.copy(.16f),Offset(0f,y0),Offset(size.width,y0-size.height*.25f),strokeWidth=(2+k%3).dp.toPx(),cap=StrokeCap.Round)
+                }
+            }
+            2->{ // Dot matrix horizon
+                val cols=10;val rows=6
+                for(r in 0 until rows)for(c in 0 until cols){
+                    val x=size.width*(.08f+c*.092f);val y=size.height*(.12f+r*.14f)
+                    val rad=(1.4f+((c+r+abs(seed))%3)*0.9f).dp.toPx()
+                    drawCircle(Color.White.copy(.18f+((r*c)%4)*.08f),rad,Offset(x,y))
+                }
+            }
+            3->{ // Layered glowing orbs
+                drawCircle(Brush.radialGradient(listOf(Color.White.copy(.35f),Color.Transparent),Offset(size.width*.72f,size.height*.28f),size.minDimension*.55f),size.minDimension*.55f,Offset(size.width*.72f,size.height*.28f))
+                drawCircle(Brush.radialGradient(listOf(p.third.copy(.55f),Color.Transparent),Offset(size.width*.22f,size.height*.78f),size.minDimension*.48f),size.minDimension*.48f,Offset(size.width*.22f,size.height*.78f))
+            }
+            else->{ // Equalizer bars silhouette
+                val bars=9
+                val bw=size.width/(bars*1.6f)
+                for(b in 0 until bars){
+                    val h=size.height*(.22f+((abs(seed)+b*29)%55)/100f)
+                    drawRoundRect(Color.White.copy(.16f),Offset(size.width*.08f+b*bw*1.45f,size.height-h),Size(bw,h),CornerRadius(bw/2))
+                }
+            }
+        }
+        drawRect(Brush.verticalGradient(listOf(Color.Transparent,Color.Black.copy(.62f))))
+    }
+}
+
+@Composable
 private fun SmartWaveHero(
     preset:TroiPreset,
     onPlay:()->Unit,
@@ -190,7 +260,6 @@ private fun SmartWaveHero(
                     ),
                     r,Offset(cx,cy)
                 )
-                // Soft drifting luminous particles around the glowing orb
                 for(i in 0 until 24){
                     val a=(i*2.39996f)+phase*(if(i%2==0).35f else -.25f)
                     val dist=(0.24f+0.68f*((i*37%100)/100f))*r*1.05f
@@ -207,7 +276,7 @@ private fun SmartWaveHero(
                 Row(
                     Modifier.clip(CircleShape)
                         .background(Color.White.copy(.06f))
-                        .bounce("Умная волна"){triggerPlay()}
+                        .bounce("Моя волна"){triggerPlay()}
                         .padding(start=8.dp,end=20.dp,top=6.dp,bottom=6.dp),
                     verticalAlignment=Alignment.CenterVertically,
                     horizontalArrangement=Arrangement.spacedBy(14.dp)
@@ -215,20 +284,20 @@ private fun SmartWaveHero(
                     Box(Modifier.size(52.dp).clip(CircleShape).background(Color.White),contentAlignment=Alignment.Center){
                         Glyph("play",Color(0xff0f1211))
                     }
-                    Text("Умная волна",style=title.copy(fontSize=26.sp,fontWeight=FontWeight.Black,letterSpacing=(-.5).sp),color=Color.White)
+                    Text("Моя волна",style=title.copy(fontSize=26.sp,fontWeight=FontWeight.Black,letterSpacing=(-.5).sp),color=Color.White)
                 }
-                Text("По лайкам, истории и твоему вайбу",fontSize=13.sp,color=Color.White.copy(.72f))
+                Text("По лайкам, истории и твоим вкусам",fontSize=13.sp,color=Color.White.copy(.72f))
                 Row(
                     Modifier.clip(CircleShape)
                         .background(Color.White.copy(.09f))
                         .border(1.dp,Color.White.copy(.18f),CircleShape)
-                        .bounce("Настроить",onConfigure)
+                        .bounce("Настроить волну",onConfigure)
                         .padding(horizontal=18.dp,vertical=9.dp),
                     verticalAlignment=Alignment.CenterVertically,
                     horizontalArrangement=Arrangement.spacedBy(8.dp)
                 ){
                     ToolIcon("tune",Color.White)
-                    Text("Настроить",fontSize=14.sp,fontWeight=FontWeight.ExtraBold,color=Color.White)
+                    Text("Настроить волну",maxLines=1,softWrap=false,fontSize=14.sp,fontWeight=FontWeight.ExtraBold,color=Color.White)
                 }
             }
         }
@@ -239,14 +308,14 @@ private fun SmartWaveHero(
             TroiPreset.entries.forEach{item->
                 val active=item==preset
                 Box(
-                    Modifier.clip(CircleShape)
+                    Modifier.wrapContentWidth().clip(CircleShape)
                         .background(if(active)Color.White else Color(0xff181b1e))
                         .border(1.dp,if(active)Color.White else Color.White.copy(.14f),CircleShape)
                         .bounce(item.label){onSelectPreset(item)}
                         .padding(horizontal=16.dp,vertical=9.dp),
                     contentAlignment=Alignment.Center
                 ){
-                    Text(item.label,fontSize=13.sp,fontWeight=FontWeight.ExtraBold,color=if(active)ink else Color.White)
+                    Text(item.label,maxLines=1,softWrap=false,fontSize=13.sp,fontWeight=FontWeight.ExtraBold,color=if(active)ink else Color.White)
                 }
             }
         }
@@ -306,10 +375,11 @@ fun LazyListScope.home(vm:PlayerModel,all:List<Entry>,picks:List<Entry>,history:
         }
         if(id==1){
             revealItem("moods",state,style.reveal){
+                val cards=listOf("Ночной драйв" to "ночной драйв музыка 2026","Русский рэп" to "русский рэп хиты 2026","Хиты 2026" to "популярная музыка чарт 2026","Инди-поп" to "инди поп 2026")
                 LazyRow(horizontalArrangement=Arrangement.spacedBy(15.dp)){
-                    itemsIndexed(listOf("Ночной фонк","Инди-поп","Новая сцена")){i,name->
-                        Box(Modifier.size(148.dp,144.dp).clip(tile).bounce(name){browse(listOf("phonk","indie pop","новый рэп")[i])}){
-                            Art(if(i==2)3 else i,Modifier.fillMaxSize());Label(name)
+                    itemsIndexed(cards){_,(name,query)->
+                        Box(Modifier.size(148.dp,144.dp).clip(tile).bounce(name){browse(query)}){
+                            GenreArt(name,Modifier.fillMaxSize());Label(name)
                         }
                     }
                 }

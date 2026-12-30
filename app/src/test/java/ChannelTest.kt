@@ -6,8 +6,8 @@ import org.junit.Test
 class ChannelTest {
     private val item=Entry("id","Song (Official Audio)","Artist",null,Source.YouTube,seconds=180)
     @Test fun musicBoundaries(){
-        for(n in listOf(0L,59,601,899,900))assertFalse(item.copy(seconds=n).inChannel(false))
-        for(n in listOf(60L,600))assertTrue(item.copy(seconds=n).inChannel(false))
+        for(n in listOf(0L,64,571,899,900))assertFalse(item.copy(seconds=n).inChannel(false))
+        for(n in listOf(65L,570))assertTrue(item.copy(seconds=n).inChannel(false))
     }
     @Test fun studioSignals(){
         for(title in listOf("Live Audio","Official Video","Обзор Audio","Reaction Audio","Song"))

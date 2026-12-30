@@ -1,6 +1,8 @@
 package app.muse.mobile.playback
 
 import android.media.audiofx.Equalizer
+import android.media.audiofx.LoudnessEnhancer
+import android.media.audiofx.PresetReverb
 import android.content.SharedPreferences
 import androidx.media3.common.*
 import app.muse.mobile.domain.*
@@ -34,17 +36,70 @@ class Bookmarks(private val player:Player,private val prefs:SharedPreferences):P
 object ToneControl:Player.Listener {
     private var session=0
     private var effect:Equalizer?=null
+    private var reverb:PresetReverb?=null
+    private var loudness:LoudnessEnhancer?=null
     val selected=MutableStateFlow(0)
+    // 0 = Original, 1 = Slowed + Reverb (0.85x), 2 = Speed Up (1.22x)
+    val speedPreset=MutableStateFlow(0)
+    val normalized=MutableStateFlow(false)
+
     override fun onAudioSessionIdChanged(audioSessionId:Int){
         if(session==audioSessionId)return
         session=audioSessionId
-        release()
-        if(session>0)applyPreset(selected.value)
+        releaseAll()
+        if(session>0){
+            applyPreset(selected.value)
+            applyReverb(speedPreset.value==1)
+            applyNormalization(normalized.value)
+        }
     }
-    private fun release(){runCatching{effect?.release()};effect=null}
-    fun close(){release();session=0;selected.value=0}
+    private fun releaseEq(){runCatching{effect?.release()};effect=null}
+    private fun releaseReverb(){runCatching{reverb?.release()};reverb=null}
+    private fun releaseLoudness(){runCatching{loudness?.release()};loudness=null}
+    private fun releaseAll(){releaseEq();releaseReverb();releaseLoudness()}
+    fun close(){releaseAll();session=0;selected.value=0;speedPreset.value=0}
+
+    fun applyReverb(on:Boolean):Boolean{
+        releaseReverb()
+        if(!on)return true
+        if(session<=0)return false
+        return runCatching{
+            val r=PresetReverb(0,session)
+            r.preset=PresetReverb.PRESET_LARGEHALL
+            r.enabled=true
+            reverb=r
+            true
+        }.getOrElse{releaseReverb();false}
+    }
+
+    fun applySpeedMode(mode:Int,player:Player):Float{
+        speedPreset.value=mode
+        val rate=when(mode){
+            1->0.85f
+            2->1.22f
+            else->1.0f
+        }
+        player.setPlaybackSpeed(rate)
+        applyReverb(mode==1)
+        return rate
+    }
+
+    fun applyNormalization(on:Boolean):Boolean{
+        normalized.value=on
+        releaseLoudness()
+        if(!on)return true
+        if(session<=0)return false
+        return runCatching{
+            val le=LoudnessEnhancer(session)
+            le.setTargetGain(320) // subtle +3.2 dB dynamic leveling
+            le.enabled=true
+            loudness=le
+            true
+        }.getOrElse{releaseLoudness();false}
+    }
+
     fun applyPreset(id:Int):Boolean{
-        release()
+        releaseEq()
         selected.value=0
         if(id==0)return true
         if(session<=0)return false
@@ -65,6 +120,6 @@ object ToneControl:Player.Listener {
             check(eq.enabled)
             selected.value=id
             true
-        }.getOrElse{release();false}
+        }.getOrElse{releaseEq();false}
     }
 }

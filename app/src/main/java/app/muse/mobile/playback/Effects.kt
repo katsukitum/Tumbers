@@ -13,6 +13,11 @@ import java.nio.ByteOrder
 import kotlin.math.*
 
 internal fun fadeGain(remaining:Long)=(remaining/3000f).coerceIn(0f,1f)
+internal fun crossfadeGain(remainingMs:Long,crossfadeSec:Int):Float{
+    val window=crossfadeSec.coerceIn(0,8)*1000f
+    if(window<=0f)return 1f
+    return (remainingMs/window).coerceIn(0.08f,1f)
+}
 
 object Sleep {
     // -1 ends on the current item, 0 cancels, positive values use elapsed realtime.
@@ -59,29 +64,47 @@ object Sleep {
     }
 }
 
-/** Measure low-frequency energy without recording or retaining PCM. */
+/** Measure low-frequency energy, RMS loudness, and spectral brightness without recording PCM. */
 object Bass: TeeAudioProcessor.AudioBufferSink {
     @Volatile var enabled=false
     @Volatile var level=0f
+    @Volatile var rmsEnergy=0f
+    @Volatile var brightness=0f
     private var stride=0
     private var smooth=0f
     private var k=0f
     override fun flush(sampleRateHz:Int,channelCount:Int,encoding:Int){
         stride=if(encoding==C.ENCODING_PCM_16BIT)channelCount*2 else 0
         k=1f-exp(-754f/sampleRateHz.coerceAtLeast(1))
-        smooth=0f;level=0f
+        smooth=0f;level=0f;rmsEnergy=0f;brightness=0f
     }
     override fun handleBuffer(buffer:ByteBuffer){
-        if(!enabled || stride<=0)return
+        if(stride<=0)return
         buffer.order(ByteOrder.nativeOrder())
         var peak=0f
+        var sumSq=0f
+        var diffSq=0f
+        var prev=0f
+        var count=0
         var i=buffer.position()
         while(i+1<buffer.limit()){
-            smooth+=k*(buffer.getShort(i)/32768f-smooth)
-            peak=max(peak,abs(smooth))
+            val sample=buffer.getShort(i)/32768f
+            sumSq+=sample*sample
+            val d=sample-prev
+            diffSq+=d*d
+            prev=sample
+            count++
+            if(enabled){
+                smooth+=k*(sample-smooth)
+                peak=max(peak,abs(smooth))
+            }
             i+=stride
         }
-        level=max(level*.84f,(peak*2.6f).coerceAtMost(1f))
+        if(count>0){
+            rmsEnergy=rmsEnergy*0.75f+sqrt(sumSq/count)*0.25f
+            brightness=brightness*0.75f+sqrt(diffSq/count)*0.25f
+        }
+        if(enabled)level=max(level*.84f,(peak*2.6f).coerceAtMost(1f))
     }
 }
 class MeterRenderers(context:Context):DefaultRenderersFactory(context){

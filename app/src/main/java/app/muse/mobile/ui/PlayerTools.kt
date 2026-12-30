@@ -158,7 +158,7 @@ fun PlayerDialog(page:String,e:Entry,vm:PlayerModel,state:State<Now>,open:(Strin
                             items(lists){label->Action(label){vm.addTo(label,e);open("")}}
                         }
                         "Волна"->item{
-                            Text("Умная волна учитывает лайки, историю и быстрые пропуски.",color=muted)
+                            Text("Моя волна учитывает лайки, историю, фиты и быстрые пропуски.",color=muted)
                             Action("Продолжать очередь · "+if(wave)"вкл." else "выкл."){vm.wave(!wave)}
                             Action("Перемешивание · "+if(shuffle)"вкл." else "выкл."){vm.shuffleMode()}
                             Text("Качество звука",fontWeight=FontWeight.Bold)

@@ -38,7 +38,7 @@ class TroiEngineTest {
         val topCalm=TroiEngine.runPatch(listOf(energetic,night,calm),TroiContext(preset=TroiPreset.CALM,seed=seed,limit=1))
         assertEquals(listOf(calm),topCalm)
 
-        val topNight=TroiEngine.runPatch(listOf(calm,energetic,night),TroiContext(preset=TroiPreset.NIGHT,seed=seed,limit=1))
+        val topNight=TroiEngine.runPatch(listOf(calm,energetic,night),TroiContext(preset=TroiPreset.NIGHT_DRIVE,seed=seed,limit=1))
         assertEquals(listOf(night),topNight)
 
         val topEnergetic=TroiEngine.runPatch(listOf(calm,night,energetic),TroiContext(preset=TroiPreset.ENERGETIC,seed=seed,limit=1))
@@ -47,7 +47,7 @@ class TroiEngineTest {
 
     @Test fun patchQueriesRespectPreset(){
         val taste=TasteEngine.applyOnboarding(TasteState(),listOf("Русский рэп"),listOf("Скриптонит"))
-        val vibeQ=TroiEngine.patchQueries(TroiPreset.VIBE,taste,emptyList(),emptyList())
+        val vibeQ=TroiEngine.patchQueries(TroiPreset.MY_WAVE,taste,emptyList(),emptyList())
         assertTrue(vibeQ.any{it.contains("Скриптонит")})
 
         val calmQ=TroiEngine.patchQueries(TroiPreset.CALM,taste,emptyList(),emptyList())

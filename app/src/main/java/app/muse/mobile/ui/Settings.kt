@@ -84,6 +84,9 @@ fun Settings(vm:PlayerModel){
     val scope=rememberCoroutineScope()
     val low by vm.economy.collectAsStateWithLifecycle()
     val fade by vm.fade.collectAsStateWithLifecycle()
+    val crossfade by vm.crossfade.collectAsStateWithLifecycle()
+    val normalize by vm.normalize.collectAsStateWithLifecycle()
+    val autoCache by vm.autoCacheLikes.collectAsStateWithLifecycle()
     val connected by vm.connected.collectAsStateWithLifecycle()
     var confirm by rememberSaveable{mutableStateOf(false)}
     var network by remember{mutableStateOf("")}
@@ -117,9 +120,18 @@ fun Settings(vm:PlayerModel){
         Toggle("Пропуск рекламных вставок",sponsor){vm.option("sponsor",vm.sponsor)}
     }
     Group("Аудио и качество"){
-        Text("Приоритет битрейта",fontWeight=FontWeight.Bold)
+        Text("Приоритет битрейта",fontWeight=FontWeight.ExtraBold)
         Chips(listOf("Максимальный","Экономия трафика"),if(low)1 else 0){vm.quality(it==1)}
         Text("Действует, если в потоке есть несколько аудиодорожек разного качества.",fontSize=12.sp,color=muted)
+        Text("DJ-кроссфейд  ·  ${if(crossfade==0)"Выкл." else "$crossfade сек"}",fontWeight=FontWeight.ExtraBold,modifier=Modifier.padding(top=6.dp))
+        Slider(
+            value=crossfade.toFloat(),
+            onValueChange={vm.setCrossfade(it.roundToInt())},
+            valueRange=0f..8f,
+            steps=7,
+            colors=SliderDefaults.colors(thumbColor=Color.White,activeTrackColor=mint,inactiveTrackColor=Color.White.copy(.18f))
+        )
+        Toggle("Нормализация громкости (LoudnessEnhancer)",normalize){vm.option("normalize",vm.normalize)}
         Setting("Плавная пауза","Для кнопок в приложении",{vm.setFade(!fade)}){
             val offset by animateDpAsState(if(fade)21.dp else 3.dp,spring(.7f,440f),label="toggle")
             Box(Modifier.size(46.dp,28.dp).background(if(fade)mint else muted,CircleShape)){
@@ -129,6 +141,7 @@ fun Settings(vm:PlayerModel){
     }
 
     Group("Кэш и память"){
+        Toggle("Автоматически сохранять лайки в офлайн-кэш",autoCache){vm.option("autoCacheLikes",vm.autoCacheLikes)}
         Setting("Обложки",size)
         Setting("Ссылки","Известных адресов для очистки — "+vm.linkCount()+". Размер в байтах недоступен.")
         if(!busy)Pill("Очистить кэш"){confirm=true}

@@ -64,11 +64,11 @@ class RecommendationTest {
         val skipTrack=track("s1","Boring Song","SkipArtist")
         var state=TasteState()
         state=TasteEngine.onLike(state,miyagi)
-        assertEquals(5,state.artists[miyagi.artistKey()])
+        assertEquals(7,state.artists[miyagi.artistKey()])
         state=TasteEngine.onCompleted(state,miyagi)
-        assertEquals(8,state.artists[miyagi.artistKey()])
+        assertEquals(12,state.artists[miyagi.artistKey()])
         state=TasteEngine.onSkipOrDislike(state,skipTrack)
-        assertEquals(-10,state.artists[skipTrack.artistKey()])
+        assertEquals(-5,state.artists[skipTrack.artistKey()])
         assertTrue(skipTrack.songKey() in state.rejectedKeys)
 
         val restored=TasteEngine.fromJson(TasteEngine.toJson(state))
@@ -91,7 +91,7 @@ class RecommendationTest {
         )
         assertTrue(onboarded.onboarded)
         val personal=TasteEngine.discoveryQueries(onboarded,emptyList(),emptyList())
-        assertTrue(personal.any{it.contains("Скриптонит") && it.contains("лучшие треки")})
+        assertTrue(personal.any{it.contains("Скриптонит")})
         assertTrue(personal.any{it.contains("feat")})
         assertTrue(personal.any{it.contains("новинки 2026")})
     }

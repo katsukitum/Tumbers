@@ -51,8 +51,8 @@ class AppSmokeTest {
         }
         rule.setContent{TumbersScreen(vm)}
         rule.waitForIdle()
-        // first launch shows "Мой вайб" onboarding if no likes/history: dismiss it for general nav tests
-        if(rule.onAllNodesWithText("Мой вайб").fetchSemanticsNodes().isNotEmpty()){
+        // first launch shows onboarding dialog if no likes/history: dismiss it for general nav tests
+        if(rule.onAllNodesWithText("Пропустить").fetchSemanticsNodes().isNotEmpty()){
             text("Пропустить")
         }
         // appearance is kept in a process-wide DataStore: reset it so every test starts from defaults
@@ -163,7 +163,7 @@ class AppSmokeTest {
     @Test fun everyAppearanceOption(){
         launch(withMusic=true)
         openTab("Настройки")
-        for(o in listOf("Графит","Тёплый","AMOLED","Лаванда","Изумруд","Красный","Монохром","Обложка","8 dp","24 dp","16 dp",
+        for(o in listOf("Графит","Тёплый","AMOLED","Лавандовый","Изумрудный","Красный","Монохром","Динамический","8 dp","24 dp","16 dp",
             "Карточки","Сетка 2 × 2","Список"))text(o)
         for(t in listOf("Строки над Play","Микс дня","Подкасты","Кнопка скачивания","Кнопка скорости","Плавное проявление при скролле"))
             repeat(2){text(t)}
@@ -213,11 +213,11 @@ class AppSmokeTest {
         org.junit.Assert.assertTrue("DailyMix tap should launch playback",launched)
     }
 
-    @Test fun vibeOnboardingAndCustomizeWave(){
+    @Test fun waveOnboardingAndAboutClawd(){
         val vm=PlayerModel(EmptyCatalog,ApplicationProvider.getApplicationContext())
         rule.setContent{TumbersScreen(vm)}
         rule.waitForIdle()
-        shows("Мой вайб")
+        shows("Настроить волну")
         text("Русский рэп")
         text("Скриптонит")
         text("MACAN")
@@ -225,12 +225,18 @@ class AppSmokeTest {
         org.junit.Assert.assertTrue(vm.taste.value.onboarded)
         org.junit.Assert.assertTrue("Русский рэп" in vm.taste.value.favoriteGenres)
         org.junit.Assert.assertTrue("Скриптонит" in vm.taste.value.favoriteArtists)
-        // reopen via the "Настроить" button on the Smart Wave hero & test mood chips
+        // test mood chips and reopen via "Настроить волну"
         text("Бодрое")
-        text("Ночное")
-        text("Твой вайб")
-        text("Настроить")
-        shows("Мой вайб")
+        text("Ночной драйв")
+        text("Настроить волну")
+        shows("По характеру")
         text("Пропустить")
+        // verify AboutProject renders Claw'd mascot and Tumbers 4.0
+        openTab("Настройки")
+        text("О проекте")
+        shows("Tumbers 4.0")
+        shows("Компилирую биты...")
+        tap("Погладить Claw'd")
+        shows("Моя волна настроена!")
     }
 }

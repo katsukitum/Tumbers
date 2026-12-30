@@ -112,7 +112,23 @@ class PlaybackService: MediaSessionService(){
             override fun onPlaybackStateChanged(state:Int){
                 if(state==Player.STATE_READY)PlaybackReport.error.value=null
             }
+            override fun onIsPlayingChanged(isPlaying:Boolean){
+                val item=player.currentMediaItem?.entry()
+                app.muse.mobile.widget.TumbersWidget.updateAll(
+                    applicationContext,
+                    item?.title?:"Tumbers",
+                    item?.by?:"Моя волна",
+                    isPlaying
+                )
+            }
             override fun onMediaItemTransition(item:MediaItem?,reason:Int){
+                val entry=item?.entry()
+                app.muse.mobile.widget.TumbersWidget.updateAll(
+                    applicationContext,
+                    entry?.title?:"Tumbers",
+                    entry?.by?:"Моя волна",
+                    player.isPlaying
+                )
                 warmed=null
                 if(retryId!=item?.mediaId)retryId=null
                 player.preloadConfiguration=ExoPlayer.PreloadConfiguration.DEFAULT
@@ -137,6 +153,20 @@ class PlaybackService: MediaSessionService(){
                 continuity.tick()
                 val silence=options.getBoolean("silence",false)
                 if(player.skipSilenceEnabled!=silence)player.skipSilenceEnabled=silence
+                val norm=options.getBoolean("normalize",false)
+                if(ToneControl.normalized.value!=norm)ToneControl.applyNormalization(norm)
+                val cfSec=options.getInt("crossfade",3).coerceIn(0,8)
+                if(cfSec>0 && Sleep.deadline.value==0L && player.isPlaying && player.duration>30_000 && player.hasNextMediaItem()){
+                    val rem=player.duration-player.currentPosition
+                    val pos=player.currentPosition
+                    val fadeInWindow=(minOf(cfSec,2)*1000L)
+                    val gain=when{
+                        rem in 1..(cfSec*1000L)->crossfadeGain(rem,cfSec)
+                        pos in 0..fadeInWindow->(pos/fadeInWindow.toFloat()).coerceIn(0.25f,1f)
+                        else->1f
+                    }
+                    if(kotlin.math.abs(player.volume-gain)>0.02f)player.volume=gain
+                }
                 if(player.isPlaying && player.isCurrentMediaItemSeekable && options.getBoolean("sponsor",true) &&
                     !preferred.containsKey(player.currentMediaItem?.mediaId.orEmpty()))
                     skips.skipTo(player.currentPosition,player.duration)?.let(player::seekTo)

@@ -12,7 +12,7 @@ object Radio {
         skips:Set<String>,
         blocked:Set<String>,
         taste:TasteState=TasteState(),
-        preset:TroiPreset=TroiPreset.VIBE
+        preset:TroiPreset=TroiPreset.MY_WAVE
     ):List<Entry> = TroiEngine.runPatch(
         hits,
         TroiContext(

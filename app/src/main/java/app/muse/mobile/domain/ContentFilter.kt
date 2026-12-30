@@ -1,18 +1,19 @@
 package app.muse.mobile.domain
 
 /**
- * Regional & language blacklist filter.
- * Immediately drops Indian/South-Asian, Arabic, CJK/SE-Asian scripts and known
- * irrelevant labels/genres from search & recommendation feeds.
+ * Zero-Trash Regional & Language Blacklist Filter (RU Lock + Unicode Script & Label Guard).
+ * Immediately drops South-Asian, Arabic, and East-Asian scripts as well as Bollywood/
+ * non-music stop-words from search and recommendation feeds.
  */
 object ContentFilter {
     private val blockedWords=listOf(
         "bollywood","hindi","punjabi","tamil","telugu","bhojpuri","haryanvi",
-        "marathi","kannada","malayalam","t-series","t series","zee music",
-        "sony music india","tips official","yrf","speed records","desi",
-        "qawwali","bhajan","indipop","tollywood","kollywood","sandalwood",
-        "mollywood","saregama","eros now","shemaroo","white hill music",
-        "geet mp3","jass records"
+        "marathi","kannada","malayalam","gurlez","akhtar","sabba",
+        "t-series","t series","zee music","sony music india","tips official",
+        "yrf","speed records","desi","qawwali","bhajan","indipop","tollywood",
+        "kollywood","sandalwood","mollywood","saregama","eros now","shemaroo",
+        "white hill music","geet mp3","jass records","hu hu",
+        "karaoke","караоке","реакция","обзор","стрим","полный фильм"
     )
     private val stopPattern=Regex(
         blockedWords.joinToString("|"){Regex.escape(it)}.let{"(?<![\\p{L}\\p{N}])($it)(?![\\p{L}\\p{N}])"},

@@ -54,7 +54,29 @@ class PlayerModel @Inject constructor(
     val blocked=MutableStateFlow(prefs.getStringSet("blocked",emptySet()).orEmpty())
     val taste=MutableStateFlow(TasteEngine.fromJson(prefs.getString("taste_profile",null)))
     val wavePreset=MutableStateFlow(TroiPreset.byOrdinal(prefs.getInt("wave_preset",0)))
+    val crossfade=MutableStateFlow(prefs.getInt("crossfade",3).coerceIn(0,8))
+    val normalize=MutableStateFlow(prefs.getBoolean("normalize",false))
+    val autoCacheLikes=MutableStateFlow(prefs.getBoolean("autoCacheLikes",false))
+    val searchHistory=MutableStateFlow(
+        prefs.getString("search_history","").orEmpty().lines().filter{it.isNotBlank()}.distinct().take(12)
+    )
+    private var lastListened35Url:String=""
     private var lastCompletedUrl:String=""
+
+    fun setCrossfade(sec:Int){
+        val v=sec.coerceIn(0,8)
+        crossfade.value=v
+        prefs.edit().putInt("crossfade",v).apply()
+    }
+    fun clearSearchHistory(){
+        searchHistory.value=emptyList()
+        prefs.edit().remove("search_history").apply()
+    }
+    private fun pushSearchHistory(term:String){
+        val next=(listOf(term)+searchHistory.value.filterNot{it.equals(term,true)}).take(12)
+        searchHistory.value=next
+        prefs.edit().putString("search_history",next.joinToString("\n")).apply()
+    }
     fun selectWavePreset(preset:TroiPreset){
         if(wavePreset.value==preset)return
         wavePreset.value=preset
@@ -66,13 +88,25 @@ class PlayerModel @Inject constructor(
         taste.value=next
         prefs.edit().putString("taste_profile",TasteEngine.toJson(next)).apply()
     }
-    fun applyVibe(genres:List<String>,artists:List<String>){
-        saveTaste(TasteEngine.applyOnboarding(taste.value,genres,artists))
+    fun applyWave(genres:List<String>,artists:List<String>,config:WaveConfig=taste.value.waveConfig){
+        saveTaste(TasteEngine.applyOnboarding(taste.value,genres,artists,config))
         picks.value=emptyList()
         discover()
     }
-    fun dismissVibe(){
+    fun dismissWave(){
         if(!taste.value.onboarded)saveTaste(taste.value.copy(onboarded=true))
+    }
+    fun hideArtist(artistName:String){
+        val key=artistName.trim().lowercase()
+        if(key.isBlank())return
+        saveTaste(TasteEngine.hideArtist(taste.value,artistName))
+        picks.update{list->list.filterNot{it.artistKey()==key}}
+        message.value="Артист скрыт из рекомендаций"
+        if(now.value.item?.artistKey()==key)next()
+    }
+    fun downloaded():List<Entry>{
+        val pool=(liked.value+history.value+now.value.queue+files.value).distinctBy{it.url}
+        return pool.filter{it.source==Source.Local || cached(it.url)}
     }
     val autoWave=MutableStateFlow(prefs.getBoolean("autowave",true))
     fun wave(on:Boolean){
@@ -83,11 +117,15 @@ class PlayerModel @Inject constructor(
         if(now.value.item?.url!=e.url)return
         blocked.value=blocked.value+e.url
         prefs.edit().putStringSet("blocked",blocked.value).apply()
-        saveTaste(TasteEngine.onSkipOrDislike(taste.value,e))
+        val updated=TasteEngine.onSkipOrDislike(taste.value,e)
+        saveTaste(updated)
+        if(e.artistKey() in updated.hiddenArtists){
+            picks.update{list->list.filterNot{it.artistKey()==e.artistKey()}}
+        }
         val c=controller?:return
         if(c.mediaItemCount>1)next() else {
             val alternatives=picks.value.filter{it.inChannel(e.seconds>=900) && ContentFilter.isAllowed(it)}
-                .filterNot{it.url in blocked.value || it.songKey() in taste.value.rejectedKeys}
+                .filterNot{it.url in blocked.value || it.songKey() in taste.value.rejectedKeys || it.artistKey() in taste.value.hiddenArtists}
             if(alternatives.isEmpty())c.pause() else play(alternatives)
         }
     }
@@ -298,10 +336,14 @@ class PlayerModel @Inject constructor(
     fun noteSkip(){
         val n=now.value
         val track=n.item?:return
-        if(track.seconds in 60..600 && n.position<15000){
+        if(track.seconds in 65..570 && n.position<12000){
             val skips=(listOf(track.songKey())+prefs.getString("skips","").orEmpty().lines()).distinct().take(40)
             prefs.edit().putString("skips",skips.joinToString("\n")).apply()
-            saveTaste(TasteEngine.onSkipOrDislike(taste.value,track))
+            val updated=TasteEngine.onSkipOrDislike(taste.value,track)
+            saveTaste(updated)
+            if(track.artistKey() in updated.hiddenArtists){
+                picks.update{list->list.filterNot{it.artistKey()==track.artistKey()}}
+            }
         }
     }
     fun next(){
@@ -348,9 +390,15 @@ class PlayerModel @Inject constructor(
                     now.update{it.copy(position=pos)}
                     val cur=now.value
                     val item=cur.item
-                    if(item!=null && cur.duration>30000 && pos>=(cur.duration*0.8).toLong() && lastCompletedUrl!=item.url){
-                        lastCompletedUrl=item.url
-                        saveTaste(TasteEngine.onCompleted(taste.value,item))
+                    if(item!=null){
+                        if(pos>=35_000 && lastListened35Url!=item.url){
+                            lastListened35Url=item.url
+                            saveTaste(TasteEngine.onListened35s(taste.value,item))
+                        }
+                        if(cur.duration>30_000 && pos>=(cur.duration*0.8).toLong() && lastCompletedUrl!=item.url){
+                            lastCompletedUrl=item.url
+                            saveTaste(TasteEngine.onCompleted(taste.value,item))
+                        }
                     }
                 }
                 delay(100)
@@ -384,15 +432,23 @@ class PlayerModel @Inject constructor(
         if(term.isBlank())return
         job=viewModelScope.launch {
             delay(230)
+            pushSearchHistory(term)
+            saveTaste(TasteEngine.onSearch(taste.value,term))
+            // Parallel lyric-phrase lookup via LRCLIB when user enters >= 3 words
+            val resolvedTerm=if(kind==Kind.Track && term.split(Regex("\\s+")).size>=3){
+                withContext(Dispatchers.IO){findTrackByLyricLine(term)}?:term
+            } else term
             catalog.search(when {
-                kind!=Kind.Track->term
-                channel.value==1->"$term подкаст"
-                else->term
+                kind!=Kind.Track->resolvedTerm
+                channel.value==1->"$resolvedTerm подкаст"
+                else->resolvedTerm
             },kind).collect{batch->
                 val current=search.value
-                val clean=ContentFilter.filter(batch.entries)
+                val clean=ContentFilter.filter(batch.entries).filter{
+                    kind!=Kind.Track || it.inChannel(channel.value==1,term)
+                }
                 val combined=current.hits.filterNot{it.source==batch.source}+clean
-                val ranked=if(kind==Kind.Track)withContext(Dispatchers.Default){Matching.rank(term,combined)} else combined
+                val ranked=if(kind==Kind.Track)withContext(Dispatchers.Default){Matching.rank(resolvedTerm,combined)} else combined
                 val label="Каталог"
                 val failures=current.failed.filterNot{it.startsWith("$label · ")}
                 search.value=current.copy(hits=ranked,
@@ -482,5 +538,13 @@ class PlayerModel @Inject constructor(
         val e=now.value.queue.getOrNull(i)?:return
         controller?.seekTo(i,e.resumePoint(prefs.getLong("resume:"+e.url,0)))
     }
-    fun seek(ms:Long){controller?.seekTo(ms);now.update{it.copy(position=ms)}}
+    fun seek(ms:Long){
+        val cur=now.value
+        val item=cur.item
+        // Rewind to chorus (>10s backward) -> +8 positive taste signal
+        if(item!=null && cur.position-ms>10_000){
+            saveTaste(TasteEngine.onRepeatOrRewind(taste.value,item))
+        }
+        controller?.seekTo(ms);now.update{it.copy(position=ms)}
+    }
 }

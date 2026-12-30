@@ -133,13 +133,13 @@ fun Equalizer(){
 }
 
 @Composable
-fun RowTrack(e:Entry,marked:Boolean,select:()->Unit,extra:()->Unit,add:Boolean,playing:Boolean=false){
+fun RowTrack(e:Entry,marked:Boolean,select:()->Unit,extra:()->Unit,add:Boolean,playing:Boolean=false,hideArtist:(()->Unit)?=null){
     var menu by remember(e.url){mutableStateOf(false)}
     Row(Modifier.fillMaxWidth().padding(vertical=9.dp),verticalAlignment=Alignment.CenterVertically){
         Row(Modifier.weight(1f).bounce(e.title,select),verticalAlignment=Alignment.CenterVertically){
             Cover(e,Modifier.size(78.dp).clip(tile))
             Column(Modifier.weight(1f).padding(start=18.dp)){
-                Text(e.title,fontWeight=FontWeight.Bold,maxLines=1,fontSize=17.sp,color=if(playing)mint else Color.White,overflow=TextOverflow.Ellipsis)
+                Text(e.title,fontWeight=FontWeight.ExtraBold,maxLines=1,fontSize=17.sp,color=if(playing)mint else Color.White,overflow=TextOverflow.Ellipsis)
                 Text(e.by.ifBlank{"Tumbers"},Modifier.padding(top=6.dp),maxLines=1,fontSize=15.sp,color=Color(0xffd0d1db),overflow=TextOverflow.Ellipsis)
             }
         }
@@ -157,6 +157,9 @@ fun RowTrack(e:Entry,marked:Boolean,select:()->Unit,extra:()->Unit,add:Boolean,p
             Text(if(e.kind==Kind.Track)"Слушать" else "Открыть",Modifier.fillMaxWidth().bounce("Открыть"){menu=false;select()}.padding(vertical=10.dp))
             if(e.kind==Kind.Track)Text(if(add)"Добавить в очередь" else if(marked)"Убрать из любимого" else "В любимое",
                 Modifier.fillMaxWidth().bounce("Выбрать"){menu=false;extra()}.padding(vertical=10.dp),color=mint)
+            if(hideArtist!=null && e.by.isNotBlank() && e.source!=Source.Local){
+                Text("Скрыть артиста навсегда",Modifier.fillMaxWidth().bounce("Скрыть артиста навсегда"){menu=false;hideArtist()}.padding(vertical=10.dp),color=Color(0xffff6b6b))
+            }
         }
     }
 }
@@ -165,12 +168,12 @@ fun RowTrack(e:Entry,marked:Boolean,select:()->Unit,extra:()->Unit,add:Boolean,p
 fun Chips(labels:List<String>,selected:Int,choose:(Int)->Unit){
     val scroll=rememberScrollState()
     val density=LocalDensity.current
-    LaunchedEffect(selected){scroll.animateScrollTo(with(density){(selected*132.dp.value-80f).dp.roundToPx().coerceAtLeast(0)})}
+    LaunchedEffect(selected){scroll.animateScrollTo(with(density){(selected*110.dp.value-60f).dp.roundToPx().coerceAtLeast(0)})}
     Row(Modifier.horizontalScroll(scroll).padding(vertical=10.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
         labels.forEachIndexed{i,name->
             val color by animateColorAsState(if(selected==i)Color.White else panel,tween(220),label="filter")
-            Box(Modifier.surface(38,color).bounce(name){choose(i)}.widthIn(min=124.dp).height(51.dp).padding(horizontal=18.dp),contentAlignment=Alignment.Center){
-                Text(name,fontSize=15.sp,fontWeight=FontWeight.Bold,color=if(selected==i)ink else Color.White)
+            Box(Modifier.wrapContentWidth().surface(38,color).bounce(name){choose(i)}.padding(horizontal=16.dp,vertical=11.dp),contentAlignment=Alignment.Center){
+                Text(name,maxLines=1,softWrap=false,fontSize=14.sp,fontWeight=FontWeight.ExtraBold,color=if(selected==i)ink else Color.White)
             }
         }
     }
@@ -270,7 +273,7 @@ fun TumbersScreen(vm:PlayerModel)=Styled{RootScreen(vm)}
     var detail by rememberSaveable{mutableStateOf("")}
     val picks by vm.picks.collectAsStateWithLifecycle()
     val taste by vm.taste.collectAsStateWithLifecycle()
-    var showVibe by rememberSaveable{mutableStateOf(false)}
+    var showWave by rememberSaveable{mutableStateOf(false)}
     val collection=remember(history,liked,files,now.queue){(liked+files+history+now.queue).distinctBy{it.url}}
     val blocked by vm.blocked.collectAsStateWithLifecycle()
     val all=remember(collection,picks,blocked){(collection+picks).distinctBy{it.url}.filterNot{it.url in blocked}}
@@ -294,7 +297,7 @@ fun TumbersScreen(vm:PlayerModel)=Styled{RootScreen(vm)}
         2->albums
         else->remember(all){all.filter{it.by.isNotBlank()}.groupBy{it.by}}
     }
-    val library=when(chosen){0->liked;1->history;2->now.queue;else->files}
+    val library=when(chosen){0->liked;1->history;2->now.queue;3->vm.downloaded();else->files}
     fun go(i:Int){
         if(i==tab)scope.launch{states[i].animateScrollToItem(0)}
         detail="";tab=i
@@ -343,7 +346,7 @@ fun TumbersScreen(vm:PlayerModel)=Styled{RootScreen(vm)}
                     if(!style.nav)item("navigation"){Chips(listOf("Главная","Поиск","Медиатека","Настройки"),listOf(0,1,3,4).indexOf(screen)){go(listOf(0,1,3,4)[it])}}
                     if(screen==0 && style.podcasts && !style.musicOnly)item("channels"){Chips(channels,filter,vm::switchChannel)}
                     when(screen){
-                        0->home(vm,all.filter{it.inChannel(filter==1)},picks.filterNot{it.url in blocked},history.filter{it.inChannel(filter==1)},states[0],style,::browse,::importMusic,{showVibe=true},filter==1)
+                        0->home(vm,all.filter{it.inChannel(filter==1)},picks.filterNot{it.url in blocked},history.filter{it.inChannel(filter==1)},states[0],style,::browse,::importMusic,{showWave=true},filter==1)
                         4->item{Rise(0){Column{Settings(vm)}}}
                         else->{
                             item{
@@ -364,7 +367,7 @@ fun TumbersScreen(vm:PlayerModel)=Styled{RootScreen(vm)}
                                         if(detail.isNotEmpty())Text("‹  "+detail,Modifier.bounce("Назад"){detail=""}.padding(vertical=14.dp),style=title)
                                         Spacer(Modifier.height(12.dp))
                                     }
-                                    else->Chips(listOf("Любимое","История","Очередь","Файлы"),chosen){chosen=it}
+                                    else->Chips(listOf("Любимое","История","Очередь","Скачанное","Файлы"),chosen){chosen=it}
                                 }
                             }
                             if(screen==2 && music!=1 && detail.isEmpty()){
@@ -389,7 +392,7 @@ fun TumbersScreen(vm:PlayerModel)=Styled{RootScreen(vm)}
                                 Text(when{
                                     screen==2 && music==0->"Сохраните очередь как плейлист в плеере."
                                     screen==2->"Здесь появятся любимые, добавленные и прослушанные треки."
-                                    else->listOf("Нажмите на сердце в плеере.","Здесь появятся прослушанные треки.","Добавьте треки через меню поиска.","Нажмите + вверху, чтобы выбрать музыку.")[chosen]
+                                    else->listOf("Нажмите на сердце в плеере.","Здесь появятся прослушанные треки.","Добавьте треки через меню поиска.","Сохранённые офлайн-треки и локальные файлы появятся здесь.","Нажмите + вверху, чтобы выбрать музыку.")[chosen.coerceIn(0,4)]
                                 },color=muted,modifier=Modifier.padding(vertical=22.dp))
                             }
                             itemsIndexed(itemsOnScreen){i,e->
@@ -400,7 +403,7 @@ fun TumbersScreen(vm:PlayerModel)=Styled{RootScreen(vm)}
                                             screen==3&&chosen==2->vm.jump(i)
                                             else->vm.play(itemsOnScreen,i)
                                         }
-                                    },{if(screen==1)vm.append(e)else like(e)},screen==1,now.playing&&now.item?.url==e.url)
+                                    },{if(screen==1)vm.append(e)else like(e)},screen==1,now.playing&&now.item?.url==e.url,{vm.hideArtist(e.by)})
                                 }
                             }
                         }
@@ -417,13 +420,13 @@ fun TumbersScreen(vm:PlayerModel)=Styled{RootScreen(vm)}
             }
             if(style.nav)Box(Modifier.align(Alignment.BottomCenter).graphicsLayer{translationY=100.dp.toPx()*opening.floatValue}){Dock(tab,backdrop,::go)}
             now.item?.let{e->PlayerSheet(now,e,vm,state,opening,expanded,{expanded=it},liked.any{it.url==e.url}){like(e)}}
-            if(message.isNotEmpty())Text(message.replace(Regex("(?i)youtube|soundcloud|(?<![a-zа-я0-9])yt(?![a-zа-я0-9])"),"каталог")+"  ×",fontSize=13.sp,color=ink,modifier=Modifier.align(Alignment.TopCenter)
+            if(message.isNotEmpty())Text(message.replace(Regex("(?i)youtube|soundcloud|(?<![a-zа-я0-9])(yt|sc)(?![a-zа-я0-9])"),"каталог")+"  ×",fontSize=13.sp,color=ink,modifier=Modifier.align(Alignment.TopCenter)
                 .background(mint,tile).clickable{vm.message.value=""}.padding(14.dp))
-            if(showVibe || (!taste.onboarded && liked.isEmpty() && history.isEmpty())){
-                VibeSheet(
+            if(showWave || (!taste.onboarded && liked.isEmpty() && history.isEmpty())){
+                WaveSheet(
                     initial=taste,
-                    onApply={g,a->showVibe=false;vm.applyVibe(g,a)},
-                    onDismiss={showVibe=false;vm.dismissVibe()}
+                    onApply={g,a,cfg->showWave=false;vm.applyWave(g,a,cfg)},
+                    onDismiss={showWave=false;vm.dismissWave()}
                 )
             }
         }

@@ -120,7 +120,7 @@ fun TrackRail(state:State<Now>,clock:MutableFloatState,seek:(Long)->Unit){
         val x=fraction()*w
         val y=center.y
         val a=amount.value
-        val ghost=Color.White.copy(.22f)
+        val ghost=Color.White.copy(.20f)
         when(style){
             0->{
                 val h=(10+3*a).dp.toPx()

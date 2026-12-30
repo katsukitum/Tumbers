@@ -69,10 +69,23 @@ fun Styled(content:@Composable ()->Unit){
     CompositionLocalProvider(LocalStyle provides style,LocalAccent provides style.color(dynamic),LocalSave provides save,LocalArtColor provides update,content=content)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Option(label:String,values:List<String>,index:Int,change:(Int)->Unit){
-    Text(label,fontWeight=FontWeight.Bold)
-    Column{Chips(values,index,change)}
+    Text(label,fontWeight=FontWeight.ExtraBold)
+    FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+        values.forEachIndexed{i,name->
+            val active=i==index
+            Box(
+                Modifier.wrapContentWidth().surface(38,if(active)Color.White else panel)
+                    .bounce(name){change(i)}
+                    .padding(horizontal=16.dp,vertical=10.dp),
+                contentAlignment=Alignment.Center
+            ){
+                Text(name,maxLines=1,softWrap=false,fontSize=14.sp,fontWeight=FontWeight.ExtraBold,color=if(active)ink else Color.White)
+            }
+        }
+    }
 }
 @Composable
 fun Toggle(text:String,on:Boolean,click:()->Unit){
@@ -93,7 +106,7 @@ fun Customize(page:Int){
         Toggle("Пиксельный режим",v.pixel){save(v.copy(pixel=!v.pixel))}
         if(v.pixel)Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){Cat()}
         Option("Фон",listOf("AMOLED","Графит","Тёплый"),v.theme){save(v.copy(theme=it))}
-        Option("Акцент",listOf("Обложка","Лаванда","Изумруд","Красный","Монохром"),v.accent){save(v.copy(accent=it))}
+        Option("Акцент",listOf("Динамический","Лавандовый","Изумрудный","Красный","Монохром"),v.accent){save(v.copy(accent=it))}
         Option("Скругление",listOf("8 dp","16 dp","24 dp"),v.radius){save(v.copy(radius=it))}
     }
     Group("Конструктор"){

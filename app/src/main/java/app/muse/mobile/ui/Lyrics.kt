@@ -60,8 +60,8 @@ private fun Modifier.sweepLine(lines:Lines,index:Int,clock:FloatState,layout:Sta
             val x=result.getLineLeft(i)+(result.getLineRight(i)-result.getLineLeft(i))*progress
             val top=result.getLineTop(i)
             val bottom=result.getLineBottom(i)
-            val fade=7.dp.toPx()
-            val dim=Color.White.copy(.36f)
+            val fade=12.dp.toPx()
+            val dim=Color.White.copy(.45f)
             val brush=Brush.horizontalGradient(listOf(Color.White,dim),x-fade,x+fade)
             if(progress==0f)drawRect(dim,Offset(0f,top),Size(size.width,bottom-top),blendMode=BlendMode.DstIn)
             else if(progress<1f)drawRect(brush,Offset(0f,top),Size(size.width,bottom-top),blendMode=BlendMode.DstIn)
@@ -156,16 +156,47 @@ fun LyricPreview(lines:Lines,state:State<Now>,clock:FloatState,open:()->Unit){
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LyricsOnly(e:Entry,song:SongText,state:State<Now>,clock:FloatState,vm:PlayerModel,playing:Boolean,queue:()->Unit,close:()->Unit){
+    val context=LocalContext.current
+    val accent=LocalAccent.current
+    var selectedLines by remember(e.url){mutableStateOf<Set<Int>>(emptySet())}
     Column(Modifier.fillMaxSize().background(Color.Black.copy(.34f)).padding(horizontal=24.dp)){
         PlayerHeader(true,close,queue)
         Box(Modifier.fillMaxWidth().weight(1f),contentAlignment=Alignment.Center){
             if(song.lines.isEmpty())Text(song.status,color=Color.White.copy(.65f))
-            else key(e.url){LyricList(song.lines,state,clock,vm::seek)}
+            else key(e.url){
+                LyricList(
+                    lines=song.lines,
+                    state=state,
+                    clock=clock,
+                    selected=selectedLines,
+                    onToggleSelect={idx->
+                        selectedLines=when{
+                            idx in selectedLines->selectedLines-idx
+                            selectedLines.size<4->selectedLines+idx
+                            else->selectedLines.drop(1).toSet()+idx
+                        }
+                    },
+                    seek=vm::seek
+                )
+            }
         }
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center){
-            Text("Открыть LRC",Modifier.bounce("Выбрать файл LRC",song.pick).padding(10.dp),fontSize=12.sp,color=Color.White.copy(.7f))
+        if(selectedLines.isNotEmpty()){
+            Row(Modifier.fillMaxWidth().padding(vertical=6.dp),horizontalArrangement=Arrangement.spacedBy(8.dp,Alignment.CenterHorizontally)){
+                Text("Отмена",Modifier.clip(CircleShape).background(panel).bounce("Отмена"){selectedLines=emptySet()}
+                    .padding(horizontal=16.dp,vertical=10.dp),fontSize=13.sp,color=Color.White)
+                Text("Поделиться цитатой (${selectedLines.size})",Modifier.clip(CircleShape).background(mint).bounce("Поделиться цитатой"){
+                    val chosen=selectedLines.sorted().mapNotNull{song.lines.getOrNull(it)?.second}
+                    if(chosen.isNotEmpty())shareQuoteCard(context,e,chosen,accent.toArgb())
+                    selectedLines=emptySet()
+                }.padding(horizontal=16.dp,vertical=10.dp),fontSize=13.sp,fontWeight=FontWeight.Black,color=ink)
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.Center){
+                Text("Открыть LRC · Удерживайте строку для цитаты",Modifier.bounce("Выбрать файл LRC",song.pick).padding(10.dp),fontSize=12.sp,color=Color.White.copy(.7f))
+            }
         }
         Box(Modifier.fillMaxWidth().height(76.dp),contentAlignment=Alignment.Center){
             Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),horizontalArrangement=Arrangement.SpaceBetween){
@@ -186,48 +217,20 @@ private fun clockText(ms:Long)="%02d:%02d".format(ms/60000,ms/1000%60)
     Text(clockText(seconds*1000),fontFamily=FontFamily.Monospace,color=Color.White.copy(.76f),fontSize=13.sp)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BouncingLyricLine(lines:Lines,index:Int,clock:FloatState,style:TextStyle,modifier:Modifier=Modifier){
-    val text=lines[index].second
-    val start=lines[index].first
-    val length=((lines.getOrNull(index+1)?.first?:start+4500)-start).coerceAtLeast(1)
-    val tokens=remember(text){
-        val out=mutableListOf<Pair<String,Int>>()
-        var i=0
-        while(i<text.length){
-            val space=text.indexOf(' ',i)
-            val end=if(space<0)text.length else space+1
-            out+=text.substring(i,end) to i
-            i=end
-        }
-        out
-    }
-    FlowRow(modifier.clearAndSetSemantics{this.text=AnnotatedString(text)}){
-        tokens.forEach{(word,base)->
-            Row{
-                word.forEachIndexed{offset,ch->
-                    val idx=base+offset
-                    Text(ch.toString(),Modifier.graphicsLayer{
-                        val fraction=((clock.floatValue-start)/length).coerceIn(0f,1f)
-                        val cursor=text.length*fraction
-                        val lit=((cursor-idx)/1.4f).coerceIn(0f,1f)
-                        val wave=(1f-abs(cursor-idx)/2.4f).coerceIn(0f,1f)
-                        val hop=sin(wave*PI.toFloat()*.5f)
-                        alpha=.36f+.64f*lit
-                        translationY=-3.dp.toPx()*hop
-                    },style=style)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LyricList(lines:Lines,state:State<Now>,clock:FloatState,seek:(Long)->Unit){
+private fun LyricList(
+    lines:Lines,
+    state:State<Now>,
+    clock:FloatState,
+    selected:Set<Int>,
+    onToggleSelect:(Int)->Unit,
+    seek:(Long)->Unit
+){
     val active by remember(lines){derivedStateOf{lineAt(lines,state.value.position)}}
     val list=rememberLazyListState()
     val dragging by list.interactionSource.collectIsDraggedAsState()
+    val haptic=LocalHapticFeedback.current
     var manual by remember{mutableStateOf(false)}
     LaunchedEffect(dragging){
         if(dragging)manual=true
@@ -238,9 +241,9 @@ private fun LyricList(lines:Lines,state:State<Now>,clock:FloatState,seek:(Long)-
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()){
-        val half=maxHeight/2
-        LaunchedEffect(lines,active,manual,dragging,half){
-            if(manual || dragging)return@LaunchedEffect
+        val verticalPad=maxOf(140.dp,maxHeight/2-40.dp)
+        LaunchedEffect(lines,active,manual,dragging,verticalPad){
+            if(manual || dragging || selected.isNotEmpty())return@LaunchedEffect
             val index=active.coerceAtLeast(0)
             withFrameNanos{}
             fun item()=list.layoutInfo.visibleItemsInfo.firstOrNull{it.index==index}
@@ -250,30 +253,51 @@ private fun LyricList(lines:Lines,state:State<Now>,clock:FloatState,seek:(Long)-
             val delta=row.offset+row.size/2f-(layout.viewportStartOffset+layout.viewportEndOffset)/2f
             if(abs(delta)>1f)list.animateScrollBy(delta,tween(420,easing=FastOutSlowInEasing))
         }
-        LazyColumn(Modifier.fillMaxSize(),state=list,contentPadding=PaddingValues(vertical=half)){
+        LazyColumn(Modifier.fillMaxSize(),state=list,contentPadding=PaddingValues(vertical=verticalPad)){
             itemsIndexed(lines){i,line->
                 val hot=i==active
-                // scale down inactive lines instead of scaling active >1f so text never overflows edges
+                val picked=i in selected
                 val scale by animateFloatAsState(if(hot)1f else .92f,spring(.83f,360f),label="focus")
-                val opacity by animateFloatAsState(if(hot)1f else .34f,tween(200),label="light")
-                val lineStyle=TextStyle(fontFamily=typeface,letterSpacing=(-.5).sp,
-                    fontSize=22.sp,
+                val opacity by animateFloatAsState(if(hot || picked)1f else .38f,tween(200),label="light")
+                // Unified Onest Black (900) for active line (no mid-word weight split!)
+                val lineStyle=TextStyle(
+                    fontFamily=typeface,
+                    letterSpacing=(-.5).sp,
+                    fontSize=if(hot)28.sp else 23.sp,
                     fontWeight=if(hot)FontWeight.Black else FontWeight.ExtraBold,
-                    lineHeight=31.sp,color=Color.White,
-                    shadow=if(hot)Shadow(Color.White.copy(.32f),Offset.Zero,12f) else null)
-                Row(Modifier.fillMaxWidth().bounce("Перейти на "+clockText(line.first)){
-                    seek(line.first)
-                }.padding(horizontal=10.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically){
+                    lineHeight=if(hot)38.sp else 32.sp,
+                    color=Color.White,
+                    shadow=if(hot)Shadow(Color.White.copy(.35f),Offset.Zero,14f) else null
+                )
+                val layout=remember(line.second){mutableStateOf<TextLayoutResult?>(null)}
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if(picked)mint.copy(.22f) else Color.Transparent)
+                        .combinedClickable(
+                            onClick={
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if(selected.isNotEmpty())onToggleSelect(i) else seek(line.first)
+                            },
+                            onLongClick={
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onToggleSelect(i)
+                            }
+                        )
+                        .padding(horizontal=10.dp,vertical=12.dp),
+                    verticalAlignment=Alignment.CenterVertically
+                ){
                     if(manual||dragging)Text(clockText(line.first),Modifier.padding(end=10.dp),
-                        fontFamily=FontFamily.Monospace,fontSize=11.sp,color=Color.White.copy(.8f))
-                    if(hot){
-                        BouncingLyricLine(lines,i,clock,lineStyle,Modifier.weight(1f))
-                    }else{
-                        Text(line.second,Modifier.weight(1f)
+                        fontFamily=FontFamily.Monospace,fontSize=12.sp,color=Color.White.copy(.85f))
+                    Text(
+                        line.second,
+                        Modifier.weight(1f)
+                            .then(if(hot)Modifier.sweepLine(lines,i,clock,layout) else Modifier)
                             .graphicsLayer{scaleX=scale;scaleY=scale;alpha=opacity;transformOrigin=TransformOrigin(0f,.5f)}
-                            .then(if(!manual && !dragging)Modifier.blur(1.2.dp,BlurredEdgeTreatment.Unbounded) else Modifier),
-                            style=lineStyle)
-                    }
+                            .then(if(!hot && !manual && !dragging && !picked)Modifier.blur(1.5.dp,BlurredEdgeTreatment.Unbounded) else Modifier),
+                        onTextLayout={layout.value=it},
+                        style=lineStyle
+                    )
                 }
             }
         }
