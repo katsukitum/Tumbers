@@ -60,6 +60,6 @@ class WaveScreenTest {
         rule.onNodeWithContentDescription("Очередь").performClick()
         rule.mainClock.advanceTimeBy(800)
         rule.onAllNodesWithContentDescription("Убрать из очереди").onFirst().assertExists()
-        rule.onNodeWithText("Продолжать волну").assertExists()
+        rule.onNodeWithText("Автоподбор похожих").assertExists()
     }
 }

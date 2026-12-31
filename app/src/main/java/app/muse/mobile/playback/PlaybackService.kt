@@ -149,13 +149,16 @@ class PlaybackService: MediaSessionService(){
                 if(player.isPlaying && player.isCurrentMediaItemSeekable && options.getBoolean("sponsor",true) &&
                     player.currentMediaItem?.let{router.source(it).url==it.mediaId}==true)
                     skips.skipTo(player.currentPosition,player.duration)?.let(player::seekTo)
-                if(player.isPlaying && shouldPreload(player.currentPosition,player.duration,player.hasNextMediaItem())){
+                val remaining=if(player.duration>0) player.duration-player.currentPosition else Long.MAX_VALUE
+                if(player.isPlaying && player.hasNextMediaItem() &&
+                    (remaining in 1..18_000L || shouldPreload(player.currentPosition,player.duration,true))){
                     val id=player.getMediaItemAt(player.nextMediaItemIndex).mediaId
                     if(warmed!=id){
                         warmed=id
-                        // Media3 preloads the logical next item through the same stream router.
-                        // A second independent resolve here competes with the current transfer.
-                        player.preloadConfiguration=ExoPlayer.PreloadConfiguration(3_000_000L)
+                        if(!offlinePath(cacheDir,id).isFile && id.startsWith("https://"))scope.launch(Dispatchers.IO){
+                            try{catalog.resolve(id)}catch(_:IOException){ /* foreground loader handles errors */ }
+                        }
+                        player.preloadConfiguration=ExoPlayer.PreloadConfiguration(5_000_000L)
                     }
                 }
                 delay(if(skips.isEmpty())750 else 220)

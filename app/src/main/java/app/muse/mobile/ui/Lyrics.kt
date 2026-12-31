@@ -242,6 +242,7 @@ private fun LyricList(
     }
     BoxWithConstraints(Modifier.fillMaxSize()){
         val verticalPad=maxOf(140.dp,maxHeight/2-40.dp)
+        val scope=rememberCoroutineScope()
         LaunchedEffect(lines,active,manual,dragging,verticalPad){
             if(manual || dragging || selected.isNotEmpty())return@LaunchedEffect
             val index=active.coerceAtLeast(0)
@@ -250,14 +251,16 @@ private fun LyricList(
             if(item()==null)list.animateScrollToItem(index)
             val row=item()?:return@LaunchedEffect
             val layout=list.layoutInfo
-            val delta=row.offset+row.size/2f-(layout.viewportStartOffset+layout.viewportEndOffset)/2f
+            // Optical centering slightly above geometric center (Apple Music style)
+            val targetCenter=(layout.viewportStartOffset+layout.viewportEndOffset)*0.44f
+            val delta=row.offset+row.size/2f-targetCenter
             if(abs(delta)>1f)list.animateScrollBy(delta,tween(420,easing=FastOutSlowInEasing))
         }
         LazyColumn(Modifier.fillMaxSize(),state=list,contentPadding=PaddingValues(vertical=verticalPad)){
             itemsIndexed(lines){i,line->
                 val hot=i==active
                 val picked=i in selected
-                val scale by animateFloatAsState(if(hot)1f else .92f,spring(.83f,360f),label="focus")
+                val scale by animateFloatAsState(if(hot)1.03f else .94f,spring(.83f,360f),label="focus")
                 val opacity by animateFloatAsState(if(hot || picked)1f else .38f,tween(200),label="light")
                 // Unified Onest Black (900) for active line (no mid-word weight split!)
                 val lineStyle=TextStyle(
@@ -299,6 +302,19 @@ private fun LyricList(
                         style=lineStyle
                     )
                 }
+            }
+        }
+        if(manual && active in lines.indices){
+            Box(
+                Modifier.align(Alignment.BottomCenter).padding(bottom=10.dp)
+                    .clip(CircleShape).background(ObsidianTokens.SurfaceLevel2)
+                    .border(1.dp,ObsidianTokens.MicroBorder,CircleShape)
+                    .bounce("К текущей строке"){
+                        manual=false
+                        scope.launch{list.animateScrollToItem(active.coerceAtLeast(0))}
+                    }.padding(horizontal=16.dp,vertical=9.dp)
+            ){
+                Text("К текущей строке",maxLines=1,softWrap=false,fontSize=12.sp,fontWeight=FontWeight.ExtraBold,color=Color.White)
             }
         }
     }

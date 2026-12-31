@@ -51,14 +51,14 @@ val lime:Color @Composable get()=LocalAccent.current
 @OptIn(ExperimentalTextApi::class)
 private val onest=FontFamily(
     *listOf(100,200,300,400,500,600,700,800).map{w->
-        Font(R.font.onest,FontWeight(w),variationSettings=FontVariation.Settings(FontVariation.weight(w)))
+        Font(R.font.onest,FontWeight(w),variationSettings=FontVariation.Settings(FontVariation.weight(800)))
     }.toTypedArray(),
     Font(R.font.onest,FontWeight(900),variationSettings=FontVariation.Settings(FontVariation.weight(900)))
 )
 val typeface:FontFamily @Composable get()=if(LocalStyle.current.pixel)FontFamily.Monospace else onest
 val ink:Color @Composable get()=LocalStyle.current.background
-val panel=Color(0xff20232c)
-val muted=Color(0xff989ba7)
+val panel=ObsidianTokens.SurfaceLevel1
+val muted=ObsidianTokens.TextSecondary
 val tile:Shape @Composable get()=if(LocalStyle.current.pixel)Steps else RoundedCornerShape(LocalStyle.current.corner)
 val title:TextStyle @Composable get()=TextStyle(fontFamily=typeface,fontSize=20.sp,letterSpacing=(-.5).sp,fontWeight=FontWeight.Black)
 val channels=listOf("Музыка","Подкасты")
@@ -66,7 +66,7 @@ val tabs=listOf("Главная","Поиск","Моя музыка","Медиа�
 @Composable fun Modifier.surface(radius:Int=18,c:Color=panel):Modifier {
     if(LocalStyle.current.pixel)return clip(Steps).background(c).border(1.dp,mint.copy(.55f),Steps)
     val shape=RoundedCornerShape(if(radius>=30)radius.dp else LocalStyle.current.corner)
-    return clip(shape).background(c)
+    return clip(shape).background(c).border(1.dp,ObsidianTokens.MicroBorder,shape)
 }
 
 
@@ -135,17 +135,66 @@ fun Equalizer(){
 @Composable
 fun RowTrack(e:Entry,marked:Boolean,select:()->Unit,extra:()->Unit,add:Boolean,playing:Boolean=false,hideArtist:(()->Unit)?=null,upNext:(()->Unit)?=null,radio:(()->Unit)?=null){
     var menu by remember(e.url){mutableStateOf(false)}
-    Row(Modifier.fillMaxWidth().padding(vertical=7.dp),verticalAlignment=Alignment.CenterVertically){
-        Row(Modifier.weight(1f).bounce(e.title,select),verticalAlignment=Alignment.CenterVertically){
-            Cover(e,Modifier.size(56.dp).clip(tile))
-            Column(Modifier.weight(1f).padding(start=12.dp,end=4.dp)){
-                Text(e.title,fontWeight=FontWeight.ExtraBold,maxLines=1,fontSize=16.sp,color=if(playing)mint else Color.White,overflow=TextOverflow.Ellipsis)
-                Text(e.by.ifBlank{"Tumbers"},Modifier.padding(top=3.dp),maxLines=1,fontSize=13.sp,color=Color(0xffabaeba),overflow=TextOverflow.Ellipsis)
+    val swipeX=remember(e.url){Animatable(0f)}
+    val scope=rememberCoroutineScope()
+    val haptic=LocalHapticFeedback.current
+    val rowShape=RoundedCornerShape(10.dp)
+    Box(Modifier.fillMaxWidth().heightIn(min=64.dp).clip(rowShape)){
+        val dx=swipeX.value
+        if(abs(dx)>4f){
+            Box(
+                Modifier.matchParentSize()
+                    .background(if(dx>0f) mint.copy(.28f) else Color(0xffff4d6d).copy(.26f))
+                    .padding(horizontal=18.dp),
+                contentAlignment=if(dx>0f) Alignment.CenterStart else Alignment.CenterEnd
+            ){
+                Text(if(dx>0f) "Играть следующим" else if(marked) "Убрать лайк" else "В любимое",
+                    fontSize=12.sp,fontWeight=FontWeight.Black,color=Color.White)
             }
         }
-        if(playing)Equalizer() else if(e.seconds>0)Text(trackTime(e.seconds),fontSize=12.sp,color=muted,style=LocalTextStyle.current.copy(fontFeatureSettings="tnum"))
-        Press("Действия",{menu=true}){
-            Canvas(Modifier.size(26.dp)){repeat(3){drawCircle(Color.White,2.dp.toPx(),Offset(size.width*(.1f+.4f*it),center.y))}}
+        Row(
+            Modifier.fillMaxWidth().graphicsLayer{translationX=dx}.background(ink)
+                .pointerInput(e.url,upNext,extra){
+                    var total=0f
+                    detectHorizontalDragGestures(
+                        onDragStart={total=0f},
+                        onDragCancel={scope.launch{swipeX.animateTo(0f,spring(.82f,Spring.StiffnessMediumLow))}},
+                        onDragEnd={
+                            val threshold=size.width*0.25f
+                            if(total>threshold && upNext!=null){
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                upNext()
+                            } else if(total<-threshold){
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                extra()
+                            }
+                            scope.launch{swipeX.animateTo(0f,spring(.82f,Spring.StiffnessMediumLow))}
+                        }
+                    ){change,dragAmount->
+                        change.consume()
+                        total+=dragAmount
+                        scope.launch{swipeX.snapTo((total*0.5f).coerceIn(-120f,120f))}
+                    }
+                }
+                .padding(vertical=7.dp),
+            verticalAlignment=Alignment.CenterVertically
+        ){
+            Row(Modifier.weight(1f).bounce(e.title,select),verticalAlignment=Alignment.CenterVertically){
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),contentAlignment=Alignment.Center){
+                    Cover(e,Modifier.fillMaxSize())
+                    if(playing){
+                        Box(Modifier.fillMaxSize().background(Color.Black.copy(.52f)),contentAlignment=Alignment.Center){Equalizer()}
+                    }
+                }
+                Column(Modifier.weight(1f).padding(start=12.dp,end=4.dp)){
+                    Text(e.title,fontWeight=FontWeight.ExtraBold,maxLines=1,fontSize=15.sp,color=if(playing)mint else Color.White,overflow=TextOverflow.Ellipsis)
+                    Text(e.by.ifBlank{"Tumbers"},Modifier.padding(top=2.dp),maxLines=1,fontSize=13.sp,color=ObsidianTokens.TextSecondary,overflow=TextOverflow.Ellipsis)
+                }
+            }
+            if(e.seconds>0)Text(trackTime(e.seconds),fontSize=12.sp,color=ObsidianTokens.TextTertiary,style=LocalTextStyle.current.copy(fontFeatureSettings="tnum"))
+            Press("Действия",{menu=true}){
+                Canvas(Modifier.size(26.dp)){repeat(3){drawCircle(Color.White,2.dp.toPx(),Offset(size.width*(.1f+.4f*it),center.y))}}
+            }
         }
     }
     if(menu)androidx.compose.ui.window.Dialog({menu=false}){
@@ -281,7 +330,9 @@ fun TumbersScreen(vm:PlayerModel)=Styled{RootScreen(vm)}
     var detail by rememberSaveable{mutableStateOf("")}
     val picks by vm.picks.collectAsStateWithLifecycle()
     val taste by vm.taste.collectAsStateWithLifecycle()
+    val capsuleEvents by vm.capsuleEvents.collectAsStateWithLifecycle()
     var showWave by rememberSaveable{mutableStateOf(false)}
+    var showCapsule by rememberSaveable{mutableStateOf(false)}
     val collection=remember(history,liked,files,now.queue){(history+liked+files+now.queue).distinctBy{it.url}}
     val blocked by vm.blocked.collectAsStateWithLifecycle()
     val all=remember(collection,picks,blocked){(collection+picks).distinctBy{it.url}.filterNot{it.url in blocked}}
@@ -377,7 +428,24 @@ fun TumbersScreen(vm:PlayerModel)=Styled{RootScreen(vm)}
                                         if(detail.isNotEmpty())Text("‹  "+detail,Modifier.bounce("Назад"){detail=""}.padding(vertical=14.dp),style=title)
                                         Spacer(Modifier.height(12.dp))
                                     }
-                                    else->Chips(listOf("Любимое","История","Очередь","Скачанное","Файлы"),chosen){chosen=it}
+                                    else->{
+                                        Row(
+                                            Modifier.fillMaxWidth().padding(bottom=10.dp)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(ObsidianTokens.SurfaceLevel1)
+                                                .border(1.dp,ObsidianTokens.MicroBorder,RoundedCornerShape(14.dp))
+                                                .bounce("Ваша капсула звука"){showCapsule=true}
+                                                .padding(horizontal=16.dp,vertical=14.dp),
+                                            verticalAlignment=Alignment.CenterVertically
+                                        ){
+                                            Column(Modifier.weight(1f)){
+                                                Text("Ваша капсула звука",style=title.copy(fontSize=16.sp))
+                                                Text("Итоги недели и месяца · 100% локально",fontSize=12.sp,color=ObsidianTokens.TextSecondary)
+                                            }
+                                            Text("Открыть",color=mint,fontSize=13.sp,fontWeight=FontWeight.Black)
+                                        }
+                                        Chips(listOf("Любимое","История","Очередь","Скачанное","Файлы"),chosen){chosen=it}
+                                    }
                                 }
                             }
                             if(screen==2 && music!=1 && detail.isEmpty()){
@@ -441,6 +509,9 @@ fun TumbersScreen(vm:PlayerModel)=Styled{RootScreen(vm)}
                     onApply={g,a,cfg->showWave=false;vm.applyWave(g,a,cfg)},
                     onDismiss={showWave=false;vm.dismissWave()}
                 )
+            }
+            if(showCapsule){
+                SoundCapsuleSheet(capsuleEvents){showCapsule=false}
             }
         }
     }

@@ -42,27 +42,7 @@ import kotlin.math.*
 
 @Composable
 private fun Ambient(accent:Color,secondary:Color,dark:Color,flow:FloatState,arrival:State<Color>){
-    val ink=ink
-    
-    val spread=.68f+LocalStyle.current.blur*.16f
-    val phase=rememberInfiniteTransition(label="ambient").animateFloat(0f,6.283185f,
-        infiniteRepeatable(tween(24000,easing=LinearEasing)),label="orbit")
-    if(android.os.Build.VERSION.SDK_INT>=33 && ShaderAura(accent,secondary,dark,phase,spread,flow,arrival))return
-    Canvas(Modifier.fillMaxSize().background(ink)){
-        val p=phase.value
-        val drift=flow.floatValue
-        val beat=abs(drift)
-        drawRect(Brush.verticalGradient(listOf(dark,ink)))
-        fun pool(x:Float,y:Float,c:Color,r:Float){
-            drawRect(Brush.radialGradient(listOf(c,Color.Transparent),Offset(size.width*x,size.height*y),size.width*r*spread))
-        }
-        pool(.2f+.18f*cos(p),.53f+.18f*sin(p),dark.copy(alpha=.92f),1.4f)
-        pool(.35f+.25f*sin(p)-.38f*drift,.22f+.13f*cos(p),accent.copy(alpha=.52f+beat*.12f),1.1f+beat*.06f)
-        pool(.73f+.23f*cos(p)-.42f*drift,.43f+.2f*sin(p),secondary.copy(alpha=.60f),.95f)
-        drawRect(Brush.verticalGradient(0f to ink.copy(.1f),.65f to ink.copy(.34f),1f to ink.copy(.9f)))
-        if(beat>.001f)pool((if(drift>0)1f else 0f)-.56f*drift,.42f,arrival.value.copy(.92f*beat),1.25f)
-        drawRect(Color.Black.copy(.42f))
-    }
+    AdaptiveMeshBackground(accent,secondary,dark,Modifier.fillMaxSize())
 }
 
 @Composable
@@ -134,23 +114,49 @@ fun PlayerSheet(now:Now,e:Entry,vm:PlayerModel,state:State<Now>,opening:MutableF
             clip=true
         }.anchoredDraggable(drag,Orientation.Vertical,enabled=!onlyText)){
             if(showMini){
-                Box(Modifier.fillMaxWidth().padding(horizontal=16.dp).height(62.dp).clip(tile).background(Brush.horizontalGradient(listOf(lerp(Color(0xff171822),accent,.42f),lerp(Color(0xff121622),secondary,.31f)))).border(1.dp,Color.White.copy(.14f),tile)){
-                    Row(Modifier.fillMaxSize().graphicsLayer{alpha=(1f-2*progress()).coerceIn(0f,1f)}
+                val miniShape=RoundedCornerShape(14.dp)
+                val miniTint=lerp(Color(0xff16161c),filterHslColor(accent,0.35f,0.75f,0.18f,0.32f),0.28f)
+                val swipeX=remember{Animatable(0f)}
+                val miniHaptic=LocalHapticFeedback.current
+                Box(Modifier.fillMaxWidth().padding(horizontal=8.dp).height(60.dp).clip(miniShape)
+                    .background(miniTint).border(1.dp,ObsidianTokens.MicroBorder,miniShape)
+                    .pointerInput(e.url){
+                        var total=0f
+                        detectHorizontalDragGestures(
+                            onDragStart={total=0f},
+                            onDragCancel={scope.launch{swipeX.animateTo(0f,spring(dampingRatio=0.82f,stiffness=Spring.StiffnessMediumLow))}},
+                            onDragEnd={
+                                val threshold=72.dp.toPx()
+                                if(total<-threshold){
+                                    miniHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    vm.next()
+                                }else if(total>threshold){
+                                    miniHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    vm.previous()
+                                }
+                                scope.launch{swipeX.animateTo(0f,spring(dampingRatio=0.82f,stiffness=Spring.StiffnessMediumLow))}
+                            }
+                        ){change,dragAmount->
+                            change.consume()
+                            total+=dragAmount
+                            scope.launch{swipeX.snapTo((total*0.35f).coerceIn(-48f,48f))}
+                        }
+                    }){
+                    Row(Modifier.fillMaxSize().graphicsLayer{alpha=(1f-2*progress()).coerceIn(0f,1f);translationX=swipeX.value}
                         .bounce("Развернуть"){settle(true)}.padding(start=61.dp,end=6.dp),verticalAlignment=Alignment.CenterVertically){
                         Column(Modifier.weight(1f)){
                             Name(e.title)
-                            Text(if(recovering)"Восстанавливаем звук…" else if(now.loading)"Загрузка…" else e.by,fontSize=12.sp,fontWeight=FontWeight.Medium,color=Color.White.copy(.8f),maxLines=1)
+                            Text(if(recovering)"Восстанавливаем звук…" else if(now.loading)"Загрузка…" else e.by,fontSize=12.sp,fontWeight=FontWeight.ExtraBold,color=ObsidianTokens.TextSecondary,maxLines=1)
                         }
                         Press(if(liked)"Убрать лайк" else "Лайк",like){
                             Icon(if(liked)Icons.Default.Favorite else Icons.Default.FavoriteBorder,null,Modifier.size(21.dp),tint=if(liked)mint else Color.White)
                         }
                         Press("Пуск или пауза",vm::uiToggle){
                             Morph(now.intended,Color.White)
-                            if(now.loading||recovering)CircularProgressIndicator(Modifier.size(34.dp),color=Color.White,strokeWidth=1.5.dp)
                         }
                         Press("Далее",vm::next,Modifier.size(40.dp)){Glyph("next",Color.White)}
                     }
-                    Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal=14.dp).height(2.dp)){
+                    Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal=10.dp).height(2.dp)){
                         val s=state.value
                         val length=s.duration.takeIf{it>0}?:return@Canvas
                         fun line(time:Long,color:Color)=drawRect(color,size=Size(size.width*(time.toFloat()/length).coerceIn(0f,1f),size.height))

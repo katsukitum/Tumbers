@@ -141,7 +141,7 @@ fun AboutProject(){
         horizontalAlignment=Alignment.CenterHorizontally
     ){
         ClawdMascot(showBubble=true)
-        Text("Tumbers 5.0",style=title.copy(fontWeight=FontWeight.Black,fontSize=24.sp),modifier=Modifier.padding(top=6.dp))
+        Text("Tumbers 6.0",style=title.copy(fontWeight=FontWeight.Black,fontSize=24.sp),modifier=Modifier.padding(top=6.dp))
         Text(
             "Музыкальный плеер нового поколения без рекламы и границ",
             Modifier.padding(vertical=10.dp),fontSize=14.sp,color=muted,textAlign=TextAlign.Center

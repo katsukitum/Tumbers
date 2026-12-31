@@ -234,7 +234,7 @@ class AppSmokeTest {
         // verify AboutProject renders Claw'd mascot and Tumbers 5.0
         openTab("Настройки")
         text("О проекте")
-        shows("Tumbers 5.0")
+        shows("Tumbers 6.0")
         shows("Компилирую биты...")
         tap("Погладить Claw'd")
         shows("Моя волна настроена!")

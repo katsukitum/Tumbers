@@ -103,6 +103,8 @@ object ToneControl:Player.Listener {
         }.getOrElse{releaseLoudness();false}
     }
 
+    val eqPresetLabels=listOf("Ровный","Мощный бас","Чистый вокал","Электроника","Рок","Ночной режим")
+
     fun applyPreset(id:Int):Boolean{
         releaseEq()
         selected.value=0
@@ -115,9 +117,12 @@ object ToneControl:Player.Listener {
             for(i in 0 until eq.numberOfBands.toInt()){
                 val hz=eq.getCenterFreq(i.toShort())/1000
                 val gain=when(id){
-                    1->if(hz<250)400 else -100
-                    2->if(hz in 350..3500)320 else -150
-                    else->if(hz>4000)350 else 0
+                    1->if(hz<250) 450 else -80                           // Мощный бас
+                    2->if(hz in 350..3500) 340 else -140                 // Чистый вокал
+                    3->if(hz<200 || hz>4000) 360 else -60                // Электроника
+                    4->if(hz<250) 280 else if(hz in 800..2500) -120 else 320 // Рок
+                    5->if(hz<180) -180 else if(hz>5000) -240 else 160    // Ночной режим
+                    else->0
                 }
                 eq.setBandLevel(i.toShort(),gain.toShort().coerceIn(range[0],range[1]))
             }

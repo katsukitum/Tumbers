@@ -29,7 +29,7 @@ data class Appearance(
     val download:Boolean=true,val speed:Boolean=true,val musicOnly:Boolean=false
 ){
     val corner get()=((radius+1)*8).dp
-    val background get()=listOf(Color.Black,Color(0xff0b0b0d),Color(0xff12100e))[theme]
+    val background get()=listOf(Color.Black,ObsidianTokens.Background,Color(0xff12100e))[theme]
     fun color(dynamic:Color)=listOf(dynamic,Color(0xff9381ff),Color(0xff1ed760),Color(0xffff4d4d),Color.White)[accent]
 }
 val LocalStyle=compositionLocalOf{Appearance()}

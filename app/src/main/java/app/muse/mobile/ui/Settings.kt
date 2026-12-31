@@ -87,6 +87,7 @@ fun Settings(vm:PlayerModel){
     val crossfade by vm.crossfade.collectAsStateWithLifecycle()
     val normalize by vm.normalize.collectAsStateWithLifecycle()
     val autoCache by vm.autoCacheLikes.collectAsStateWithLifecycle()
+    val maxCacheMb by vm.maxCacheMb.collectAsStateWithLifecycle()
     val connected by vm.connected.collectAsStateWithLifecycle()
     var confirm by rememberSaveable{mutableStateOf(false)}
     var network by remember{mutableStateOf("")}
@@ -131,7 +132,7 @@ fun Settings(vm:PlayerModel){
             steps=7,
             colors=SliderDefaults.colors(thumbColor=Color.White,activeTrackColor=mint,inactiveTrackColor=Color.White.copy(.18f))
         )
-        Toggle("Нормализация громкости (LoudnessEnhancer)",normalize){vm.option("normalize",vm.normalize)}
+        Toggle("Выравнивание громкости",normalize){vm.option("normalize",vm.normalize)}
         Setting("Плавная пауза","Для кнопок в приложении",{vm.setFade(!fade)}){
             val offset by animateDpAsState(if(fade)21.dp else 3.dp,spring(.7f,440f),label="toggle")
             Box(Modifier.size(46.dp,28.dp).background(if(fade)mint else muted,CircleShape)){
@@ -142,6 +143,11 @@ fun Settings(vm:PlayerModel){
 
     Group("Кэш и память"){
         Toggle("Кэшировать избранные файлы с устройства",autoCache){vm.option("autoCacheLikes",vm.autoCacheLikes)}
+        Text("Максимальный размер кэша",fontWeight=FontWeight.ExtraBold,modifier=Modifier.padding(top=4.dp))
+        val limitIdx=app.muse.mobile.playback.SmartOfflineManager.limitOptionsMb.indexOf(maxCacheMb).coerceAtLeast(0)
+        Chips(app.muse.mobile.playback.SmartOfflineManager.limitLabels,limitIdx){idx->
+            vm.setMaxCacheMb(app.muse.mobile.playback.SmartOfflineManager.limitOptionsMb[idx])
+        }
         Setting("Обложки",size)
         Setting("Ссылки","Известных адресов для очистки — "+vm.linkCount()+". Размер в байтах недоступен.")
         if(!busy)Pill("Очистить кэш"){confirm=true}
@@ -164,7 +170,7 @@ fun Settings(vm:PlayerModel){
             Text("Удалим временные обложки и известные ссылки. Файлы, плейлисты и история сохранятся.",color=muted)
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 Pill("Отмена"){confirm=false}
-                Pill("Очистить"){confirm=false;measure(true)}
+                Pill("Очистить"){confirm=false;vm.clearOfflineCache();measure(true)}
             }
         }
     }

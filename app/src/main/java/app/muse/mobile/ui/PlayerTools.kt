@@ -175,7 +175,7 @@ fun PlayerDialog(page:String,e:Entry,vm:PlayerModel,state:State<Now>,open:(Strin
                         else->{
                             val list=if(page=="История")history else queue
                             if(page=="Очередь")item{
-                                Toggle("Продолжать волну",wave){vm.wave(!wave)}
+                                Toggle("Автоподбор похожих",wave){vm.wave(!wave)}
                                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                                     Text("Трек ${position+1} из ${queue.size}",Modifier.weight(1f),fontSize=14.sp,color=muted)
                                     Press("Перемешать очередь",vm::shuffleMode){Mode(true,if(shuffle)mint else Color.White)}

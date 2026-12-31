@@ -61,11 +61,41 @@ class PlayerModel @Inject constructor(
     val crossfade=MutableStateFlow(prefs.getInt("crossfade",3).coerceIn(0,8))
     val normalize=MutableStateFlow(prefs.getBoolean("normalize",false))
     val autoCacheLikes=MutableStateFlow(prefs.getBoolean("autoCacheLikes",false))
+    val maxCacheMb=MutableStateFlow(prefs.getLong("maxCacheMb",3072L))
+    val capsuleEvents=MutableStateFlow(SoundCapsuleEngine.fromJson(prefs.getString("sound_capsule",null)))
     val searchHistory=MutableStateFlow(
         prefs.getString("search_history","").orEmpty().lines().filter{it.isNotBlank()}.distinct().take(12)
     )
     private var lastListened35Url:String=""
     private var lastCompletedUrl:String=""
+
+    fun setMaxCacheMb(mb:Long){
+        maxCacheMb.value=mb
+        prefs.edit().putLong("maxCacheMb",mb).apply()
+        viewModelScope.launch(Dispatchers.IO){
+            app.muse.mobile.playback.SmartOfflineManager.enforceLimit(context.cacheDir,mb)
+        }
+    }
+    fun clearOfflineCache(){
+        viewModelScope.launch(Dispatchers.IO){
+            app.muse.mobile.playback.SmartOfflineManager.clearAll(context.cacheDir)
+        }
+        message.value="Офлайн-кэш очищен"
+    }
+    fun startTrackWave(e:Entry){
+        val pool=(picks.value+liked.value+history.value).distinctBy{it.url}
+        val radio=DailyMixGenerator.trackRadio(e,pool,taste.value,liked.value,history.value.take(12),blocked.value,emptySet())
+        val queue=listOf(e)+radio.filterNot{it.url==e.url}
+        wave(true)
+        play(queue,0)
+        startWave(e)
+        message.value="Волна по треку: ${e.title}"
+    }
+    private fun recordCapsule(item:Entry,listenedMs:Long){
+        val updated=SoundCapsuleEngine.record(capsuleEvents.value,item,listenedMs)
+        capsuleEvents.value=updated
+        prefs.edit().putString("sound_capsule",SoundCapsuleEngine.toJson(updated)).apply()
+    }
 
     fun setVolume(gain:Float){
         PlaybackGain.level.value=gain.coerceIn(0f,1f)
@@ -511,6 +541,7 @@ class PlayerModel @Inject constructor(
                         if(pos>=35_000 && lastListened35Url!=item.url){
                             lastListened35Url=item.url
                             saveTaste(TasteEngine.onListened35s(taste.value,item))
+                            recordCapsule(item,cur.duration.takeIf{it>0}?:pos)
                         }
                         if(cur.duration>30_000 && pos>=(cur.duration*0.8).toLong() && lastCompletedUrl!=item.url){
                             lastCompletedUrl=item.url

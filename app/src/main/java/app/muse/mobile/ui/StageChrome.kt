@@ -51,21 +51,16 @@ fun trackTime(seconds:Long):String=if(seconds<3600)"%d:%02d".format(seconds/60,s
 }
 
 @Composable fun HomeHeading(search:()->Unit,settings:()->Unit,library:()->Unit,state:LazyListState,reveal:Boolean){
-    val tint=mint
-    Row(Modifier.fillMaxWidth().headerMotion(state,reveal).padding(bottom=12.dp),verticalAlignment=Alignment.CenterVertically){
-        Row(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).bounce("Моя музыка",library).height(48.dp),
-            verticalAlignment=Alignment.CenterVertically){
-            Canvas(Modifier.size(31.dp)){
-                val d=size.width/11f
-                for(i in 0..4){
-                    val x=d*(1.5f+i*2f)
-                    drawLine(tint,Offset(x,d*1.6f),Offset(x,d*listOf(3.2f,5.6f,9.5f,6.6f,3.2f)[i]),d*1.48f,StrokeCap.Round)
-                }
-            }
-            Text("Tumbers",style=title.copy(fontSize=28.sp,letterSpacing=(-1.5).sp),modifier=Modifier.padding(start=7.dp),maxLines=1)
+    val greeting=remember{timeOfDayGreeting()}
+    Row(Modifier.fillMaxWidth().headerMotion(state,reveal).padding(bottom=10.dp),verticalAlignment=Alignment.CenterVertically){
+        Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).bounce("Моя музыка",library).padding(vertical=4.dp)){
+            Text(greeting,style=title.copy(fontSize=24.sp,fontWeight=FontWeight.ExtraBold,letterSpacing=(-.5).sp),maxLines=1,softWrap=false)
         }
-        Press("Поиск",search){Icon(Icons.Default.Search,null,Modifier.size(26.dp))}
-        Press("Настройки",settings,Modifier.size(42.dp).background(Color.White.copy(.066f),CircleShape)){Mark(6,Color.White)}
+        Press("История",library,Modifier.size(40.dp).background(ObsidianTokens.SurfaceLevel1,CircleShape).border(1.dp,ObsidianTokens.MicroBorder,CircleShape)){ToolIcon("history",Color.White)}
+        Spacer(Modifier.width(8.dp))
+        Press("Поиск",search,Modifier.size(40.dp).background(ObsidianTokens.SurfaceLevel1,CircleShape).border(1.dp,ObsidianTokens.MicroBorder,CircleShape)){Icon(Icons.Default.Search,null,Modifier.size(22.dp))}
+        Spacer(Modifier.width(8.dp))
+        Press("Настройки",settings,Modifier.size(40.dp).background(ObsidianTokens.SurfaceLevel1,CircleShape).border(1.dp,ObsidianTokens.MicroBorder,CircleShape)){Mark(6,Color.White)}
     }
 }
 

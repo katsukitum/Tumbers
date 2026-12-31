@@ -98,11 +98,11 @@ fun SearchPane(vm:PlayerModel,s:Search,filter:Int,empty:Boolean,select:(Int)->Un
             }
         }
         Text(if(filter==1)"Темы выпусков" else "По настроению",style=title,modifier=Modifier.padding(vertical=14.dp))
-        (if(filter==1)listOf("Наука","Культура","Технологии","История","Кино","Психология") else listOf("Lo-Fi","Phonk","Electronic","Hip-Hop","Ambient","Rock","Поп-хиты","Русский рэп")).chunked(2).forEachIndexed{i,pair->
+        (if(filter==1)listOf("Наука","Культура","Технологии","История","Кино","Психология") else listOf("Фонк и дрифт","Инди-рок","Русский рэп","Электроника","Для фокуса","Ночной город")).chunked(2).forEachIndexed{i,pair->
             Rise(i){
                 Row(Modifier.fillMaxWidth().padding(vertical=6.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)){
                     pair.forEach{name->
-                        Box(Modifier.weight(1f).height(116.dp).clip(tile).bounce(name){vm.find(name,Kind.Track)}){
+                        Box(Modifier.weight(1f).height(112.dp).clip(RoundedCornerShape(12.dp)).bounce(name){vm.find(name,Kind.Track)}){
                             GenreArt(name,Modifier.fillMaxSize())
                             Label(name)
                         }
@@ -112,7 +112,33 @@ fun SearchPane(vm:PlayerModel,s:Search,filter:Int,empty:Boolean,select:(Int)->Un
         }
     }else{
         Chips(Kind.entries.map{it.label},s.kind.ordinal){vm.find(s.query,Kind.entries[it])}
-        if(s.loading)Text("Ищем…",color=mint)
+        if(s.loading){
+            Column(Modifier.padding(vertical=10.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                repeat(4){Box(Modifier.fillMaxWidth().height(58.dp).shimmerPlaceholder(12))}
+            }
+        }
+        if(!s.loading && s.hits.isNotEmpty() && s.kind==Kind.Track){
+            val top=s.hits.first()
+            Text("Лучший результат",style=title.copy(fontSize=15.sp),modifier=Modifier.padding(top=6.dp,bottom=8.dp))
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                    .background(ObsidianTokens.SurfaceLevel1)
+                    .border(1.dp,ObsidianTokens.MicroBorder,RoundedCornerShape(14.dp))
+                    .bounce(top.title){vm.play(s.hits,0)}
+                    .padding(12.dp),
+                verticalAlignment=Alignment.CenterVertically
+            ){
+                Cover(top,Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)))
+                Column(Modifier.weight(1f).padding(horizontal=14.dp)){
+                    Text(top.title,fontWeight=FontWeight.Black,fontSize=16.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    Text(top.by,fontSize=13.sp,color=ObsidianTokens.TextSecondary,maxLines=1,overflow=TextOverflow.Ellipsis)
+                }
+                Box(Modifier.size(44.dp).clip(CircleShape).background(mint),contentAlignment=Alignment.Center){
+                    Glyph("play",ink)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
         if(s.failed.isNotEmpty())Text("Часть каталога временно недоступна",color=muted,fontSize=12.sp)
         if(!s.loading&&empty)Column(Modifier.padding(vertical=20.dp)){
             Text(if(s.failed.isEmpty())"Ничего не найдено" else "Не удалось загрузить каталог",style=title)
@@ -301,11 +327,32 @@ fun LazyListScope.home(vm:PlayerModel,all:List<Entry>,picks:List<Entry>,history:
         }
         if(id==1){
             revealItem("moods",state,style.reveal){
-                val cards=listOf("Ночной драйв" to "ночной драйв музыка 2026","Русский рэп" to "русский рэп хиты 2026","Хиты 2026" to "популярная музыка чарт 2026","Инди-поп" to "инди поп 2026")
-                LazyRow(horizontalArrangement=Arrangement.spacedBy(15.dp)){
-                    itemsIndexed(cards){_,(name,query)->
-                        Box(Modifier.size(148.dp,144.dp).clip(tile).bounce(name){browse(query)}){
-                            GenreArt(name,Modifier.fillMaxSize());Label(name)
+                val taste by vm.taste.collectAsStateWithLifecycle()
+                val liked by vm.liked.collectAsStateWithLifecycle()
+                val clusters=remember(all,taste,liked,history){DailyMixGenerator.generate(all,taste,liked,history)}
+                LazyRow(horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                    itemsIndexed(clusters){_,cluster->
+                        val cardShape=RoundedCornerShape(12.dp)
+                        Column(Modifier.width(156.dp).bounce(cluster.title){
+                            if(cluster.tracks.isNotEmpty())vm.play(cluster.tracks,0)
+                            else browse(cluster.title)
+                        }){
+                            Box(Modifier.size(156.dp).clip(cardShape).border(1.dp,ObsidianTokens.MicroBorder,cardShape)){
+                                GenreArt(cluster.title,Modifier.fillMaxSize())
+                                Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent,Color.Black.copy(.72f)))))
+                                Column(Modifier.align(Alignment.BottomStart).padding(12.dp)){
+                                    Text("МИКС 0${cluster.id}",fontSize=10.sp,fontWeight=FontWeight.Black,color=Color(cluster.accentHex))
+                                    Text(cluster.title,fontSize=15.sp,fontWeight=FontWeight.Black,maxLines=2,lineHeight=18.sp,color=Color.White)
+                                }
+                            }
+                            Text(
+                                cluster.keyArtists.ifBlank{cluster.subtitle},
+                                Modifier.padding(top=6.dp),
+                                fontSize=12.sp,
+                                color=ObsidianTokens.TextSecondary,
+                                maxLines=2,
+                                overflow=TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }

@@ -117,7 +117,7 @@ fun SoundTools(vm:PlayerModel){
     var speed by remember{mutableFloatStateOf(player.playbackParameters.speed)}
     var failed by remember{mutableStateOf(false)}
     Text("Эквалайзер",style=title)
-    Chips(listOf("Ровно","Бас","Голос","Высокие"),preset){failed=!ToneControl.applyPreset(it)}
+    Chips(ToneControl.eqPresetLabels,preset){failed=!ToneControl.applyPreset(it)}
     if(failed)Text("Эквалайзер недоступен для текущего аудиовыхода",color=muted)
     Text("Атмосфера и темп",style=title,modifier=Modifier.padding(top=10.dp))
     Chips(listOf("Original","Slowed + Reverb","Speed Up"),speedMode){mode->
@@ -167,8 +167,11 @@ fun MoreTools(e:Entry,vm:PlayerModel,open:(String)->Unit){
         }
     }
     fun route(name:String)=when(name){"Об артисте"->"Об артисте";"Настройки волны"->"Волна";"История"->"История";else->"Звук"}
-    for(label in (if(LocalStyle.current.speed)listOf("Эквалайзер / Скорость    %.2f×".format(player.playbackParameters.speed)) else emptyList())+listOf("Об артисте","Настройки волны","История")){
-        Text(label,Modifier.fillMaxWidth().bounce(label){open(route(label))}.padding(vertical=15.dp),fontWeight=FontWeight.Bold)
+    for(label in (if(LocalStyle.current.speed)listOf("Эквалайзер / Скорость    %.2f×".format(player.playbackParameters.speed)) else emptyList())+listOf("Волна по этому треку","Об артисте","Настройки волны","История")){
+        Text(label,Modifier.fillMaxWidth().bounce(label){
+            if(label=="Волна по этому треку"){vm.startTrackWave(e);open("")}
+            else open(route(label))
+        }.padding(vertical=15.dp),fontWeight=FontWeight.ExtraBold)
     }
     Text("Выход звука",Modifier.fillMaxWidth().bounce("Выход звука"){
         val shown=android.os.Build.VERSION.SDK_INT>=34 && runCatching{
