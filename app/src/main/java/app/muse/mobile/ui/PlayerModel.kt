@@ -4,8 +4,12 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import app.muse.mobile.playback.offlinePath
+import app.muse.mobile.playback.PlaybackGain
 import app.muse.mobile.playback.media
 import app.muse.mobile.playback.entry
+import app.muse.mobile.playback.station
+import app.muse.mobile.playback.WaveMemory
+import app.muse.mobile.playback.waveInputs
 import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -20,9 +24,9 @@ import org.json.JSONArray
 import javax.inject.Inject
 
 data class Now(val item:Entry?=null,val playing:Boolean=false,val loading:Boolean=false,
-    val position:Long=0,val duration:Long=0,val queue:List<Entry> = emptyList(),val index:Int=0,val speed:Float=1f)
+    val position:Long=0,val duration:Long=0,val queue:List<Entry> = emptyList(),val index:Int=0,val speed:Float=1f,val buffered:Long=0,val intended:Boolean=playing)
 data class Search(val query:String="",val kind:Kind=Kind.Track,val hits:List<Entry> = emptyList(),
-    val loading:Boolean=false,val failed:List<String> = emptyList())
+    val loading:Boolean=false,val failed:List<String> = emptyList(),val collection:Boolean=false)
 
 @HiltViewModel
 class PlayerModel @Inject constructor(
@@ -63,6 +67,10 @@ class PlayerModel @Inject constructor(
     private var lastListened35Url:String=""
     private var lastCompletedUrl:String=""
 
+    fun setVolume(gain:Float){
+        PlaybackGain.level.value=gain.coerceIn(0f,1f)
+        prefs.edit().putFloat("playerGain",PlaybackGain.level.value).apply()
+    }
     fun setCrossfade(sec:Int){
         val v=sec.coerceIn(0,8)
         crossfade.value=v
@@ -79,6 +87,8 @@ class PlayerModel @Inject constructor(
     }
     fun selectWavePreset(preset:TroiPreset){
         if(wavePreset.value==preset)return
+        cancelWaveRequest()
+        waveActive.value=false
         wavePreset.value=preset
         prefs.edit().putInt("wave_preset",preset.ordinal).apply()
         picks.value=emptyList()
@@ -89,6 +99,8 @@ class PlayerModel @Inject constructor(
         prefs.edit().putString("taste_profile",TasteEngine.toJson(next)).apply()
     }
     fun applyWave(genres:List<String>,artists:List<String>,config:WaveConfig=taste.value.waveConfig){
+        cancelWaveRequest()
+        waveActive.value=false
         saveTaste(TasteEngine.applyOnboarding(taste.value,genres,artists,config))
         picks.value=emptyList()
         discover()
@@ -101,6 +113,7 @@ class PlayerModel @Inject constructor(
         if(key.isBlank())return
         saveTaste(TasteEngine.hideArtist(taste.value,artistName))
         picks.update{list->list.filterNot{it.artistKey()==key}}
+        pruneWave()
         message.value="Артист скрыт из рекомендаций"
         if(now.value.item?.artistKey()==key)next()
     }
@@ -109,6 +122,13 @@ class PlayerModel @Inject constructor(
         return pool.filter{it.source==Source.Local || cached(it.url)}
     }
     val autoWave=MutableStateFlow(prefs.getBoolean("autowave",true))
+    val repeatWindow=MutableStateFlow(prefs.getInt("wave.window",75))
+    val ahead=MutableStateFlow(prefs.getInt("wave.ahead",3))
+    fun waveOptions(window:Int,threshold:Int){
+        repeatWindow.value=window.coerceIn(1,150)
+        ahead.value=threshold.coerceIn(1,6)
+        prefs.edit().putInt("wave.window",repeatWindow.value).putInt("wave.ahead",ahead.value).apply()
+    }
     fun wave(on:Boolean){
         autoWave.value=on
         prefs.edit().putBoolean("autowave",on).apply()
@@ -123,10 +143,20 @@ class PlayerModel @Inject constructor(
             picks.update{list->list.filterNot{it.artistKey()==e.artistKey()}}
         }
         val c=controller?:return
-        if(c.mediaItemCount>1)next() else {
+        if(waveActive.value)pruneWave()
+        if(c.hasNextMediaItem()){if(c.shuffleModeEnabled)c.seekToNextMediaItem() else skip(1)} else {
             val alternatives=picks.value.filter{it.inChannel(e.seconds>=900) && ContentFilter.isAllowed(it)}
                 .filterNot{it.url in blocked.value || it.songKey() in taste.value.rejectedKeys || it.artistKey() in taste.value.hiddenArtists}
-            if(alternatives.isEmpty())c.pause() else play(alternatives)
+            if(alternatives.isEmpty())c.pause() else if(waveActive.value)playRadio(alternatives.first()) else play(alternatives)
+        }
+    }
+    private fun pruneWave(){
+        val c=controller?:return
+        for(i in c.mediaItemCount-1 downTo c.currentMediaItemIndex+1){
+            val item=c.getMediaItemAt(i)
+            val e=item.entry()
+            if(item.station.isNotEmpty() && (e.url in blocked.value || e.songKey() in taste.value.rejectedKeys ||
+                e.artistKey() in taste.value.hiddenArtists))c.removeMediaItem(i)
         }
     }
     fun addTo(name:String,e:Entry){
@@ -156,12 +186,6 @@ class PlayerModel @Inject constructor(
             try{catalog.resolve(entry.url)}catch(_:java.io.IOException){ /* retry on tap */ }
         }
     }
-    init {
-        viewModelScope.launch { PlaybackReport.error.collect { error->
-            if(error!=null)message.value=error
-            else if(message.value.contains("обновляем ссылку") || message.value=="Ищем другую версию…")message.value=""
-        }}
-    }
     val history=MutableStateFlow(load("history"))
     val connected=MutableStateFlow(false)
     val shuffle=MutableStateFlow(false)
@@ -180,6 +204,7 @@ class PlayerModel @Inject constructor(
         if(index==channel.value)return
         channel.value=index
         prefs.edit().putInt("channel",index).apply()
+        cancelWaveRequest()
         picks.value=emptyList()
         discover()
         find(search.value.query,Kind.Track)
@@ -192,35 +217,88 @@ class PlayerModel @Inject constructor(
         catalog.search(name,Kind.Track).collect{hits+=it.entries}
         return hits.distinctBy{it.url}.filter{it.inChannel(e.seconds>=900) && (it.by.contains(name,true)||it.title.contains(name,true))}
     }
-    fun personalWave(candidates:List<Entry>):Boolean{
-        val recent=history.value.take(12)
-        val profile=taste.value
-        val preset=wavePreset.value
-        val skips=prefs.getString("skips","").orEmpty().lines().toSet()+profile.rejectedKeys
-        val pool=candidates.filter{ContentFilter.isAllowed(it) && it.songKey() !in skips && it.url !in blocked.value}
-        val seed=(pool.filter{it in liked.value && it !in recent}.ifEmpty{pool.filterNot{it in recent}}.ifEmpty{pool})
-            .sortedByDescending{TasteEngine.score(profile,it)}
-            .take(10).randomOrNull()?:return false
-        val initial=Radio.select(seed,pool,recent,liked.value,skips,blocked.value,profile,preset).take(4)
-        wave(true)
-        controller?.repeatMode=Player.REPEAT_MODE_OFF
-        controller?.shuffleModeEnabled=false
-        play(listOf(seed)+initial)
-        if(initial.isEmpty())startWave(seed)
-        return true
+    val waveActive=MutableStateFlow(false)
+    val waveWaiting=MutableStateFlow(false)
+    private var requestedWave:Job?=null
+    private var queueFill:Job?=null
+    private var waitingForSession:(()->Unit)?=null
+    val previousListen:Pair<Entry,Long>? by lazy{
+        val id=prefs.getString("lastTrack",null)
+        val time=prefs.getLong("lastTime",0)
+        history.value.firstOrNull{it.url==id && time>=5000}?.let{it to time}
+    }
+    fun resumeListen(entry:Entry,time:Long){
+        play(listOf(entry),start=time)
+    }
+    private fun cancelWaveRequest(){
+        requestedWave?.cancel()
+        requestedWave=null
+        waveWaiting.value=false
+    }
+    fun requestWave(entries:List<Entry>){
+        if(waveWaiting.value){cancelWaveRequest();return}
+        waveWaiting.value=true
+        requestedWave=viewModelScope.launch{
+            try{
+                val profile=taste.value
+                val preset=wavePreset.value
+                val preferDiscovery=preset!=TroiPreset.MY_WAVE || profile.waveConfig.character==WaveCharacter.DISCOVERY
+                val observed=now.value.item?.url
+                val available=entries.filter{it.url!=observed}
+                var sources=picks.value
+                if(sources.isEmpty() && (preferDiscovery || available.isEmpty())){
+                    if(!browsing.value)discover()
+                    sources=withTimeoutOrNull(if(available.isEmpty())12000L else 2800L){
+                        combine(picks,browsing){list,loading->list to loading}
+                            .first{(list,loading)->list.isNotEmpty() || !loading}.first
+                    }.orEmpty()
+                }
+                val all=(sources+available).distinctBy{it.url}
+                val existing=now.value.item?.let{listOf(it)}.orEmpty()
+                val initial=withContext(Dispatchers.Default){
+                    val inputs=prefs.waveInputs(existing,true)
+                    val candidates=if(preferDiscovery && sources.isNotEmpty())sources else all
+                    val first=WavePlanner.plan(inputs.copy(search=candidates,
+                        favorites=if(preferDiscovery)emptyList() else inputs.favorites),limit=5)
+                    first.ifEmpty{WavePlanner.plan(inputs.copy(search=all),limit=5)}
+                }
+                ensureActive()
+                requestedWave=null
+                if(initial.isEmpty()){
+                    message.value="Нет подходящих треков. Попробуйте другое настроение."
+                }else{
+                    wave(true)
+                    play(initial,fromWave=true)
+                }
+            }finally{if(isActive)waveWaiting.value=false}
+        }
+    }
+    fun playRadio(e:Entry){
+        if(!autoWave.value || e.seconds>=900){play(listOf(e));return}
+        play(listOf(e),fromWave=true,station="track")
     }
     fun startWave(e:Entry){
-        wave(true)
         val c=controller?:return
         if(c.currentMediaItem?.mediaId!=e.url || e.seconds>=900)return
+        wave(true)
         c.repeatMode=Player.REPEAT_MODE_OFF
         c.shuffleModeEnabled=false
-        if(c.currentMediaItemIndex+1<c.mediaItemCount)c.removeMediaItems(c.currentMediaItemIndex+1,c.mediaItemCount)
+        waveActive.value=true
         c.play()
-        viewModelScope.launch{
-            val next=app.muse.mobile.playback.recommendations(catalog,prefs,e,now.value.queue)
-            if(controller!==c || c.currentMediaItem?.mediaId!=e.url || c.hasNextMediaItem())return@launch
-            if(next.isNotEmpty())c.addMediaItems(next.map{it.media()})
+        queueFill?.cancel()
+        val previousCount=c.mediaItemCount
+        val previousIndex=c.currentMediaItemIndex
+        queueFill=viewModelScope.launch{
+            val next=app.muse.mobile.playback.recommendations(catalog,prefs,e,now.value.queue,personal=false)
+            if(controller!==c || c.currentMediaItem?.mediaId!=e.url || c.mediaItemCount!=previousCount ||
+                c.currentMediaItemIndex!=previousIndex || !autoWave.value)return@launch
+            if(next.isNotEmpty()){
+                c.replaceMediaItems(c.currentMediaItemIndex+1,c.mediaItemCount,next.map{it.media(station="track")})
+                WaveMemory.remember(prefs,next)
+                message.value="Волна по треку · "+e.title
+            }else if(c.hasNextMediaItem()){
+                message.value="Новых совпадений пока нет. Очередь сохранена."
+            }
         }
     }
 
@@ -275,39 +353,58 @@ class PlayerModel @Inject constructor(
     fun discover(){
         discovery?.cancel()
         val shows=channel.value==1
+        val preset=wavePreset.value
+        val profile=taste.value
+        val likes=liked.value.filter{it.source!=Source.Local}
+        val recent=history.value.filter{it.source!=Source.Local}
+        browsing.value=true
         discovery=viewModelScope.launch {
-            browsing.value=true
-            try {
-                val profile=taste.value
-                val preset=wavePreset.value
-                val queries=if(shows)listOf("подкаст новый выпуск")
-                else TroiEngine.patchQueries(preset,profile,liked.value,history.value).shuffled().take(3)
-                val collected=java.util.Collections.synchronizedList(mutableListOf<Entry>())
+            try{
+                val anchors=(likes+recent).distinctBy{it.artistKey()}.filter{
+                    WavePlanner.eligible(it,profile,blocked.value,profile.rejectedKeys)
+                }.sortedByDescending{TasteEngine.score(profile,it)}.take(6)
+                val seed=if(!shows && preset==TroiPreset.MY_WAVE)anchors.randomOrNull() else null
+                val terms=if(shows)listOf("подкаст новый выпуск")
+                    else TroiEngine.patchQueries(preset,profile,likes,recent).shuffled().take(if(seed!=null)2 else 3)
+                val suggestions=mutableListOf<Entry>()
+                val batches=mutableMapOf<Pair<String,Source>,List<Entry>>()
+                var serial=0
+                suspend fun refresh(){
+                    val revision=++serial
+                    val rows=batches.values.flatten()
+                    val matches=suggestions.toList()
+                    val merged=withContext(Dispatchers.Default){
+                        val content=(matches+rows).filter{it.inChannel(shows) && ContentFilter.isAllowed(it) &&
+                            it.url !in blocked.value && it.artistKey() !in profile.hiddenArtists &&
+                            it.songKey() !in profile.rejectedKeys}.distinctBy{it.recording()}
+                        if(shows)content else{
+                            val p=prefs.waveInputs(emptyList(),true)
+                            val chosen=WavePlanner.plan(p.copy(suggestions=listOf(matches),search=content,favorites=emptyList()),limit=16)
+                            (chosen+content).distinctBy{it.recording()}
+                        }
+                    }
+                    // Search and related metadata arrive independently. Never publish an older snapshot.
+                    if(revision==serial && merged.isNotEmpty())picks.value=merged
+                }
                 coroutineScope{
-                    queries.map{query->
-                        launch{
-                            try{
-                                withTimeoutOrNull(9000){
-                                    catalog.search(query,Kind.Track).collect{batch->
-                                        ensureActive()
-                                        val clean=ContentFilter.filter(batch.entries).filter{
-                                            it.inChannel(shows) &&
-                                                it.url !in blocked.value &&
-                                                it.songKey() !in profile.rejectedKeys
-                                        }
-                                        if(clean.isNotEmpty()){
-                                            collected.addAll(clean)
-                                            val merged=synchronized(collected){collected.toList()}
-                                                .distinctBy{it.songKey()}
-                                                .sortedByDescending{TasteEngine.score(profile,it)}
-                                            picks.value=merged
-                                        }
+                    if(seed!=null)launch{
+                        try{
+                            val near=withTimeoutOrNull(4500){catalog.related(seed)}.orEmpty()
+                            if(near.isNotEmpty()){suggestions.addAll(near);refresh()}
+                        }catch(cancel:CancellationException){throw cancel}catch(_:Exception){}
+                    }
+                    for(term in terms)launch{
+                        try{
+                            withTimeoutOrNull(9000){
+                                catalog.search(term,Kind.Track).collect{batch->
+                                    if(batch.entries.isNotEmpty()){
+                                        batches[term to batch.source]=batch.entries
+                                        refresh()
                                     }
                                 }
-                            }catch(cancel:CancellationException){throw cancel}
-                            catch(_:Exception){}
-                        }
-                    }.joinAll()
+                            }
+                        }catch(cancel:CancellationException){throw cancel}catch(_:Exception){}
+                    }
                 }
             }finally{if(isActive)browsing.value=false}
         }
@@ -336,20 +433,38 @@ class PlayerModel @Inject constructor(
     fun noteSkip(){
         val n=now.value
         val track=n.item?:return
-        if(track.seconds in 65..570 && n.position<12000){
+        if(n.playing && track.seconds in 65..570 && n.position<12000){
             val skips=(listOf(track.songKey())+prefs.getString("skips","").orEmpty().lines()).distinct().take(40)
             prefs.edit().putString("skips",skips.joinToString("\n")).apply()
-            val updated=TasteEngine.onSkipOrDislike(taste.value,track)
+            val updated=TasteEngine.onQuickSkip(taste.value,track)
             saveTaste(updated)
-            if(track.artistKey() in updated.hiddenArtists){
-                picks.update{list->list.filterNot{it.artistKey()==track.artistKey()}}
-            }
+            picks.update{list->list.filterNot{it.songKey()==track.songKey()}}
         }
     }
+    private var waitingNext:Job?=null
     fun next(){
-        noteSkip()
         val c=controller?:return
-        if(c.shuffleModeEnabled && c.hasNextMediaItem())c.seekToNextMediaItem() else skip(1)
+        if(waitingNext?.isActive==true)return
+        noteSkip()
+        when{
+            c.shuffleModeEnabled && c.hasNextMediaItem()->c.seekToNextMediaItem()
+            !c.hasNextMediaItem() && waveActive.value && autoWave.value && !c.shuffleModeEnabled &&
+                c.repeatMode==Player.REPEAT_MODE_OFF && c.isPlaying->{
+                val item=c.currentMediaItem?.mediaId?:return
+                val index=c.currentMediaItemIndex
+                message.value="Подбираем следующий трек…"
+                waitingNext=viewModelScope.launch{
+                    withTimeoutOrNull(9000){
+                        now.first{it.index!=index || it.item?.url!=item || it.queue.size>index+1 || !it.intended}
+                    }
+                    if(message.value=="Подбираем следующий трек…")message.value=""
+                    if(controller!==c || c.currentMediaItem?.mediaId!=item || c.currentMediaItemIndex!=index || !c.playWhenReady)return@launch
+                    if(c.hasNextMediaItem())c.seekToNextMediaItem()
+                    else message.value="Новых треков пока нет. Обновите волну."
+                }
+            }
+            else->skip(1)
+        }
     }
     fun uiToggle(){
         val c=controller?:return
@@ -357,16 +472,16 @@ class PlayerModel @Inject constructor(
         if(!fade.value || !c.isPlaying || !c.isCommandAvailable(Player.COMMAND_SET_VOLUME) ||
             !c.isCommandAvailable(Player.COMMAND_GET_VOLUME)){toggle();return}
         val track=c.currentMediaItemIndex
-        val initial=c.volume
+
         fading=viewModelScope.launch {
             try {
                 for(i in 11 downTo 0){
                     if(!c.isPlaying || c.currentMediaItemIndex!=track)return@launch
-                    c.volume=initial*i/12f
+                    PlaybackGain.pause=i/12f
                     delay(20)
                 }
                 if(c.currentMediaItemIndex==track)c.pause()
-            } finally {if(c.isConnected)c.volume=initial}
+            } finally {PlaybackGain.pause=1f}
         }
     }
     private fun keys()=(knownLinks+now.value.queue.map{it.url}+history.value.map{it.url})
@@ -383,11 +498,13 @@ class PlayerModel @Inject constructor(
         if(prefs.contains("economy") && c.isCommandAvailable(Player.COMMAND_SET_TRACK_SELECTION_PARAMETERS))quality(economy.value)
         c.addListener(this)
         sync(c)
+        waveActive.value=!c.currentMediaItem?.station.isNullOrEmpty()
+        waitingForSession?.let{waitingForSession=null;it()}
         ticker=viewModelScope.launch {
             while(isActive){
-                if(c.isPlaying){
+                if(c.isPlaying || c.playbackState==Player.STATE_BUFFERING){
                     val pos=c.currentPosition
-                    now.update{it.copy(position=pos)}
+                    now.update{it.copy(position=pos,buffered=c.bufferedPosition.coerceAtLeast(0))}
                     val cur=now.value
                     val item=cur.item
                     if(item!=null){
@@ -405,12 +522,13 @@ class PlayerModel @Inject constructor(
             }
         }
     }
-    fun detach(){connected.value=false;fading?.cancel();ticker?.cancel();controller?.removeListener(this);controller=null}
-    private fun sync(p:Player){
+    fun detach(){waitingNext?.cancel();connected.value=false;fading?.cancel();ticker?.cancel();controller?.removeListener(this);controller=null}
+    private fun sync(p:Player,rebuild:Boolean=true){
+        val queue=if(rebuild || now.value.queue.size!=p.mediaItemCount)List(p.mediaItemCount){p.getMediaItemAt(it).entry()} else now.value.queue
         shuffle.value=p.shuffleModeEnabled
         repeat.value=p.repeatMode
         now.value=Now(p.currentMediaItem?.entry(),p.isPlaying,p.playbackState==Player.STATE_BUFFERING,
-            p.currentPosition,p.duration.coerceAtLeast(0),List(p.mediaItemCount){p.getMediaItemAt(it).entry()},p.currentMediaItemIndex,p.playbackParameters.speed)
+            p.currentPosition,p.duration.coerceAtLeast(0),queue,p.currentMediaItemIndex,p.playbackParameters.speed,p.bufferedPosition.coerceAtLeast(0),p.playWhenReady && p.playbackState!=Player.STATE_ENDED && p.playerError==null)
         now.value.item?.let{e->
             if(p.isPlaying && history.value.firstOrNull()?.url!=e.url){
                 history.value=(listOf(e)+history.value.filterNot{it.url==e.url}).take(60)
@@ -418,50 +536,56 @@ class PlayerModel @Inject constructor(
             }
         }
     }
-    override fun onEvents(player:Player,events:Player.Events)=sync(player)
-    override fun onPlayerError(error:PlaybackException){
-        PlaybackReport.error.value?.let{message.value=it}
-    }
+    override fun onEvents(player:Player,events:Player.Events)=sync(player,events.contains(Player.EVENT_TIMELINE_CHANGED))
+
     fun find(text:String,kind:Kind=search.value.kind){
         job?.cancel()
         message.value=""
         warmup?.cancel()
         val term=text.trim()
-        val local=if(term.isNotBlank()&&kind==Kind.Track)files.value.filter{it.title.contains(term,true)} else emptyList()
+        val local=if(term.isNotBlank()&&kind==Kind.Track)files.value.filter{it.title.contains(term,true)||it.by.contains(term,true)} else emptyList()
         search.value=Search(text,kind,local,term.isNotBlank())
         if(term.isBlank())return
         job=viewModelScope.launch {
             delay(230)
             pushSearchHistory(term)
             saveTaste(TasteEngine.onSearch(taste.value,term))
-            // Parallel lyric-phrase lookup via LRCLIB when user enters >= 3 words
-            val resolvedTerm=if(kind==Kind.Track && term.split(Regex("\\s+")).size>=3){
-                withContext(Dispatchers.IO){findTrackByLyricLine(term)}?:term
-            } else term
-            catalog.search(when {
-                kind!=Kind.Track->resolvedTerm
-                channel.value==1->"$resolvedTerm подкаст"
-                else->resolvedTerm
-            },kind).collect{batch->
-                val current=search.value
-                val clean=ContentFilter.filter(batch.entries).filter{
-                    kind!=Kind.Track || it.inChannel(channel.value==1,term)
+            val podcasts=channel.value==1
+            val lookup=if(kind==Kind.Track && !podcasts && term.split(Regex("\\s+")).size>=3)
+                async(Dispatchers.IO){findTrackByLyricLine(term)} else null
+            val bySource=mutableMapOf<Source,List<Entry>>()
+            val failed=mutableSetOf<Source>()
+            suspend fun loadTerm(q:String){
+                catalog.search(q,kind).collect{batch->
+                    ensureActive()
+                    if(batch.error==null)failed.remove(batch.source) else failed.add(batch.source)
+                    val matches=withContext(Dispatchers.Default){
+                        ContentFilter.filter(batch.entries).filter{kind!=Kind.Track || it.inChannel(podcasts,term)}
+                    }
+                    bySource[batch.source]=matches
+                    val ranked=withContext(Dispatchers.Default){
+                        val rows=local+bySource.values.flatten()
+                        if(kind!=Kind.Track)rows.distinctBy{it.url} else Matching.rank(q,rows).distinctBy{it.songKey()}
+                    }
+                    search.value=Search(text,kind,ranked,true,if(failed.isEmpty())emptyList() else listOf("Каталог"))
                 }
-                val combined=current.hits.filterNot{it.source==batch.source}+clean
-                val ranked=if(kind==Kind.Track)withContext(Dispatchers.Default){Matching.rank(resolvedTerm,combined)} else combined
-                val label="Каталог"
-                val failures=current.failed.filterNot{it.startsWith("$label · ")}
-                search.value=current.copy(hits=ranked,
-                    failed=failures+listOfNotNull(batch.error?.let{"$label · $it"}))
             }
-            search.update{it.copy(loading=false)}
+            try{
+                loadTerm(if(podcasts && kind==Kind.Track)"$term подкаст" else term)
+                if(search.value.hits.isEmpty())lookup?.await()?.takeIf{it!=term}?.let{loadTerm(it)}
+            }catch(cancel:CancellationException){throw cancel}
+            catch(_:Exception){search.update{it.copy(failed=listOf("Каталог"))}}
+            finally{
+                lookup?.cancel()
+                if(isActive)search.update{it.copy(loading=false)}
+            }
         }
     }
     fun expand(e:Entry){
         job?.cancel()
         search.value=Search(e.title,loading=true)
         job=viewModelScope.launch{
-            try{search.value=Search(e.title,hits=ContentFilter.filter(catalog.expand(e)))}
+            try{search.value=Search(e.title,hits=ContentFilter.filter(catalog.expand(e)),collection=true)}
             catch(x:CancellationException){throw x}
             catch(x:Exception){search.value=Search(e.title,failed=listOf("Каталог · "+x.explain()))}
         }
@@ -506,37 +630,80 @@ class PlayerModel @Inject constructor(
         val adding=liked.value.none{it.url==e.url}
         if(adding){
             prefs.edit().putString("skips",prefs.getString("skips","").orEmpty().lines().filterNot{it==e.songKey()}.joinToString("\n")).apply()
+            if(e.url in blocked.value){
+                blocked.value=blocked.value-e.url
+                prefs.edit().putStringSet("blocked",blocked.value).apply()
+            }
             saveTaste(TasteEngine.onLike(taste.value,e))
+            if(autoCacheLikes.value && e.source==Source.Local && !cached(e.url))cacheFile(e.url,Uri.parse(e.url))
         }
         liked.value=if(!adding)liked.value.filterNot{it.url==e.url} else listOf(e)+liked.value
         store("liked",liked.value)
     }
-    fun play(list:List<Entry>,index:Int=0){
+    fun play(list:List<Entry>,index:Int=0,start:Long?=null,fromWave:Boolean=false,station:String=if(fromWave)"personal" else ""){
         if(index !in list.indices)return
         message.value=""
-        val c=controller?:run{message.value="Подключаем плеер";return}
+        cancelWaveRequest()
+        queueFill?.cancel()
+        waitingNext?.cancel()
+        val c=controller?:run{
+            waitingForSession={play(list,index,start,fromWave,station)}
+            message.value="Подключаем плеер"
+            return
+        }
+        waveActive.value=fromWave
+        PlaybackReport.error.value=null
         val item=list[index]
-        c.setMediaItems(list.map{it.media()},index,item.resumePoint(prefs.getLong("resume:"+item.url,0)))
+        if(fromWave){
+            c.repeatMode=Player.REPEAT_MODE_OFF
+            c.shuffleModeEnabled=false
+            WaveMemory.remember(prefs,list)
+        }
+        c.setMediaItems(list.map{it.media(station=station)},index,start?:item.resumePoint(prefs.getLong("resume:"+item.url,0)))
         c.prepare();c.play()
+    }
+    fun playNext(e:Entry){
+        val c=controller?:return
+        if(c.mediaItemCount==0){play(listOf(e));return}
+        c.addMediaItem(c.currentMediaItemIndex+1,e.media())
+        if(c.shuffleModeEnabled)c.shuffleModeEnabled=false
+        message.value="Дальше · "+e.title
+    }
+    fun moveNext(index:Int){
+        val c=controller?:return
+        if(index<=c.currentMediaItemIndex || index>=c.mediaItemCount)return
+        if(c.shuffleModeEnabled)c.shuffleModeEnabled=false
+        c.moveMediaItem(index,c.currentMediaItemIndex+1)
+    }
+    fun removeQueued(index:Int){
+        val c=controller?:return
+        if(index in 0 until c.mediaItemCount && index!=c.currentMediaItemIndex)c.removeMediaItem(index)
+    }
+    fun retryPlayback(){
+        PlaybackReport.error.value=null
+        controller?.apply{prepare();play()}
     }
     fun append(e:Entry){
         val c=controller?:return
         if(c.mediaItemCount==0)play(listOf(e)) else c.addMediaItem(e.media())
     }
     fun toggle(){controller?.apply {
-        if(isPlaying)pause() else {
+        if(playWhenReady && (isPlaying || playbackState==Player.STATE_BUFFERING || PlaybackReport.recovering.value))pause() else {
             if(playbackState==Player.STATE_ENDED)seekTo(0)
             if(playbackState==Player.STATE_IDLE)prepare()
             message.value=""; play()
         }
     }}
     fun skip(delta:Int){controller?.apply{
-        if(mediaItemCount>0)seekTo((currentMediaItemIndex+mediaItemCount+delta)%mediaItemCount,0)
+        if(mediaItemCount>0){
+            seekTo((currentMediaItemIndex+mediaItemCount+delta)%mediaItemCount,0)
+            if(playbackState==Player.STATE_IDLE){prepare();play()}
+        }
     }}
     fun jump(i:Int){
         if(i>now.value.index)noteSkip()
         val e=now.value.queue.getOrNull(i)?:return
-        controller?.seekTo(i,e.resumePoint(prefs.getLong("resume:"+e.url,0)))
+        controller?.apply{seekTo(i,e.resumePoint(prefs.getLong("resume:"+e.url,0)));if(playbackState==Player.STATE_IDLE)prepare();play()}
     }
     fun seek(ms:Long){
         val cur=now.value

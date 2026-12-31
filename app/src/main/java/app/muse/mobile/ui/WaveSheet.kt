@@ -21,14 +21,17 @@ import app.muse.mobile.domain.*
 @Composable
 fun WaveSheet(
     initial:TasteState,
+    vm:PlayerModel,
     onApply:(genres:List<String>,artists:List<String>,config:WaveConfig)->Unit,
     onDismiss:()->Unit
 ){
-    var genres by remember(initial){mutableStateOf(initial.favoriteGenres.toSet())}
-    var artists by remember(initial){mutableStateOf(initial.favoriteArtists.toSet())}
-    var character by remember(initial){mutableStateOf(initial.waveConfig.character)}
-    var mood by remember(initial){mutableStateOf(initial.waveConfig.mood)}
-    var language by remember(initial){mutableStateOf(initial.waveConfig.language)}
+    var window by remember{mutableIntStateOf(vm.repeatWindow.value)}
+    var threshold by remember{mutableIntStateOf(vm.ahead.value)}
+    var genres by remember{mutableStateOf(initial.favoriteGenres.toSet())}
+    var artists by remember{mutableStateOf(initial.favoriteArtists.toSet())}
+    var character by remember{mutableStateOf(initial.waveConfig.character)}
+    var mood by remember{mutableStateOf(initial.waveConfig.mood)}
+    var language by remember{mutableStateOf(initial.waveConfig.language)}
     var customArtist by remember{mutableStateOf("")}
     val allArtists=remember(artists){(TasteEngine.waveArtists+artists).distinct()}
     val rise=remember{Animatable(0f)}
@@ -48,7 +51,7 @@ fun WaveSheet(
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
                     Column(Modifier.weight(1f)){
                         Text("Настроить волну",style=title.copy(fontSize=24.sp,fontWeight=FontWeight.Black))
-                        Text("Моя волна подстраивается в реальном времени",fontSize=13.sp,color=muted)
+                        Text("Лайки и прослушивания влияют на подбор",fontSize=13.sp,color=muted)
                     }
                     Press("Закрыть",onDismiss){Icon(Icons.Default.Close,null)}
                 }
@@ -102,6 +105,16 @@ fun WaveSheet(
                         }
                     }
 
+                    Column(verticalArrangement=Arrangement.spacedBy(9.dp)){
+                        val windows=listOf(25,75,150)
+                        Option("Реже повторять последние",windows.map{"$it треков"},windows.indexOf(window)){window=windows[it]}
+                        Text("Помним предложенные записи до трёх дней, даже если изменилось название в каталоге.",
+                            color=muted,fontSize=12.sp,lineHeight=16.sp)
+                    }
+                    Column(verticalArrangement=Arrangement.spacedBy(9.dp)){
+                        val depth=listOf(1,3,6)
+                        Option("Пополнить очередь, когда осталось",listOf("1 трек","3 трека","6 треков"),depth.indexOf(threshold)){threshold=depth[it]}
+                    }
                     Text("Любимые жанры",style=title.copy(fontSize=16.sp))
                     FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                         TasteEngine.waveGenres.forEach{g->
@@ -181,7 +194,7 @@ fun WaveSheet(
                     }
                     Box(
                         Modifier.weight(1.7f).clip(CircleShape).background(mint)
-                            .bounce("Сохранить волну"){onApply(genres.toList(),artists.toList(),WaveConfig(character,mood,language))}
+                            .bounce("Сохранить волну"){vm.waveOptions(window,threshold);onApply(genres.toList(),artists.toList(),WaveConfig(character,mood,language))}
                             .padding(vertical=14.dp),
                         contentAlignment=Alignment.Center
                     ){

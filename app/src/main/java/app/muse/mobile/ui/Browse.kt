@@ -55,7 +55,7 @@ fun Art(index:Int,modifier:Modifier){
 @Composable
 fun Cover(e:Entry?,modifier:Modifier){
     Box(modifier){
-        Art(if(e==null)3 else e.url.hashCode().mod(2),Modifier.fillMaxSize())
+        if(e==null)Art(3,Modifier.fillMaxSize()) else Sleeve(e,Modifier.fillMaxSize())
         if(e?.art!=null)AsyncImage(e.art,null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
     }
 }
@@ -114,7 +114,10 @@ fun SearchPane(vm:PlayerModel,s:Search,filter:Int,empty:Boolean,select:(Int)->Un
         Chips(Kind.entries.map{it.label},s.kind.ordinal){vm.find(s.query,Kind.entries[it])}
         if(s.loading)Text("Ищем…",color=mint)
         if(s.failed.isNotEmpty())Text("Часть каталога временно недоступна",color=muted,fontSize=12.sp)
-        if(!s.loading&&empty)Text("Нет результатов",color=muted)
+        if(!s.loading&&empty)Column(Modifier.padding(vertical=20.dp)){
+            Text(if(s.failed.isEmpty())"Ничего не найдено" else "Не удалось загрузить каталог",style=title)
+            Text("Повторить поиск",Modifier.bounce("Повторить поиск"){vm.find(s.query)}.padding(vertical=16.dp),color=mint)
+        }
     }
 }
 
@@ -155,10 +158,30 @@ private fun LazyListScope.revealItem(key:String,state:LazyListState,enabled:Bool
 }
 
 @Composable
+private fun LoadingPicks(){
+    val shimmer=rememberInfiniteTransition(label="catalog").animateFloat(.03f,.11f,infiniteRepeatable(tween(740),RepeatMode.Reverse),label="load")
+    Column(verticalArrangement=Arrangement.spacedBy(9.dp)){
+        repeat(2){row->
+            Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                repeat(2){i->
+                    Box(Modifier.weight(1f).height(52.dp).clip(tile).drawBehind{
+                        drawRect(Color.White.copy(if(row==i)shimmer.value else .14f-shimmer.value))
+                        drawRoundRect(Color.White.copy(.046f),size=Size(size.height,size.height),cornerRadius=CornerRadius(15.dp.toPx()))
+                    })
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun Pick(e:Entry,short:Boolean,modifier:Modifier,play:()->Unit){
     if(short)Row(modifier.surface().bounce(e.title,play),verticalAlignment=Alignment.CenterVertically){
         Cover(e,Modifier.size(52.dp).clip(tile))
-        Text(e.title,Modifier.padding(horizontal=7.dp),fontWeight=FontWeight.Bold,maxLines=2,fontSize=12.sp,lineHeight=16.sp,overflow=TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f).padding(horizontal=9.dp)){
+            Text(e.title,fontWeight=FontWeight.Bold,maxLines=1,fontSize=13.sp,lineHeight=17.sp,overflow=TextOverflow.Ellipsis)
+            Text(e.by,color=Color.White.copy(.65f),fontWeight=FontWeight.Medium,maxLines=1,fontSize=11.sp,lineHeight=15.sp,overflow=TextOverflow.Ellipsis)
+        }
     }else Column(modifier.bounce(e.title,play)){
         Cover(e,Modifier.fillMaxWidth().aspectRatio(1f).clip(tile))
         Text(e.title,Modifier.padding(top=6.dp),fontWeight=FontWeight.Bold,fontSize=14.sp,maxLines=1,overflow=TextOverflow.Ellipsis)
@@ -221,121 +244,19 @@ fun GenreArt(tag:String,modifier:Modifier){
     }
 }
 
-@Composable
-private fun SmartWaveHero(
-    preset:TroiPreset,
-    onPlay:()->Unit,
-    onConfigure:()->Unit,
-    onSelectPreset:(TroiPreset)->Unit
-){
-    val glowTint=lerp(Color(0xff16a078),mint,.35f)
-    val phase by rememberInfiniteTransition(label="waveOrb").animateFloat(
-        0f,(2.0*PI).toFloat(),
-        infiniteRepeatable(tween(9000,easing=LinearEasing),RepeatMode.Restart),label="orbPhase"
-    )
-    val pulse=remember{Animatable(0f)}
-    val scope=rememberCoroutineScope()
-    fun triggerPlay(){
-        scope.launch{
-            pulse.snapTo(1f)
-            pulse.animateTo(0f,tween(700,easing=FastOutSlowInEasing))
-        }
-        onPlay()
-    }
-    Column(Modifier.fillMaxWidth().padding(top=10.dp),horizontalAlignment=Alignment.CenterHorizontally){
-        Box(
-            Modifier.fillMaxWidth().height(232.dp).drawBehind{
-                val cx=size.width*.5f
-                val cy=size.height*.48f
-                val boost=1f+pulse.value*.16f
-                val r=minOf(size.width,size.height)*.62f*boost
-                drawCircle(
-                    Brush.radialGradient(
-                        listOf(
-                            glowTint.copy(alpha=.58f+pulse.value*.18f),
-                            glowTint.copy(alpha=.24f),
-                            Color.Transparent
-                        ),
-                        Offset(cx,cy),r
-                    ),
-                    r,Offset(cx,cy)
-                )
-                for(i in 0 until 24){
-                    val a=(i*2.39996f)+phase*(if(i%2==0).35f else -.25f)
-                    val dist=(0.24f+0.68f*((i*37%100)/100f))*r*1.05f
-                    val px=cx+cos(a)*dist*1.12f
-                    val py=cy+sin(a)*dist*.82f
-                    val twinkle=.25f+.75f*((sin(phase*2f+i*1.3f)+1f)*.5f)
-                    val pr=(1.0f+(i%3)*0.85f).dp.toPx()
-                    drawCircle(Color.White.copy(alpha=twinkle*.72f),pr,Offset(px,py))
-                }
-            },
-            contentAlignment=Alignment.Center
-        ){
-            Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
-                Row(
-                    Modifier.clip(CircleShape)
-                        .background(Color.White.copy(.06f))
-                        .bounce("Моя волна"){triggerPlay()}
-                        .padding(start=8.dp,end=20.dp,top=6.dp,bottom=6.dp),
-                    verticalAlignment=Alignment.CenterVertically,
-                    horizontalArrangement=Arrangement.spacedBy(14.dp)
-                ){
-                    Box(Modifier.size(52.dp).clip(CircleShape).background(Color.White),contentAlignment=Alignment.Center){
-                        Glyph("play",Color(0xff0f1211))
-                    }
-                    Text("Моя волна",style=title.copy(fontSize=26.sp,fontWeight=FontWeight.Black,letterSpacing=(-.5).sp),color=Color.White)
-                }
-                Text("По лайкам, истории и твоим вкусам",fontSize=13.sp,color=Color.White.copy(.72f))
-                Row(
-                    Modifier.clip(CircleShape)
-                        .background(Color.White.copy(.09f))
-                        .border(1.dp,Color.White.copy(.18f),CircleShape)
-                        .bounce("Настроить волну",onConfigure)
-                        .padding(horizontal=18.dp,vertical=9.dp),
-                    verticalAlignment=Alignment.CenterVertically,
-                    horizontalArrangement=Arrangement.spacedBy(8.dp)
-                ){
-                    ToolIcon("tune",Color.White)
-                    Text("Настроить волну",maxLines=1,softWrap=false,fontSize=14.sp,fontWeight=FontWeight.ExtraBold,color=Color.White)
-                }
-            }
-        }
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top=2.dp,bottom=6.dp),
-            horizontalArrangement=Arrangement.spacedBy(8.dp)
-        ){
-            TroiPreset.entries.forEach{item->
-                val active=item==preset
-                Box(
-                    Modifier.wrapContentWidth().clip(CircleShape)
-                        .background(if(active)Color.White else Color(0xff181b1e))
-                        .border(1.dp,if(active)Color.White else Color.White.copy(.14f),CircleShape)
-                        .bounce(item.label){onSelectPreset(item)}
-                        .padding(horizontal=16.dp,vertical=9.dp),
-                    contentAlignment=Alignment.Center
-                ){
-                    Text(item.label,maxLines=1,softWrap=false,fontSize=13.sp,fontWeight=FontWeight.ExtraBold,color=if(active)ink else Color.White)
-                }
-            }
-        }
-    }
-}
-
 fun LazyListScope.home(vm:PlayerModel,all:List<Entry>,picks:List<Entry>,history:List<Entry>,state:LazyListState,
     style:Appearance,browse:(String)->Unit,add:()->Unit,openVibe:()->Unit,podcast:Boolean){
-    item("search"){SearchBar("",null){browse("")}}
+    if(podcast)item("search"){SearchBar("",null){browse("")}}
     if(!podcast)revealItem("smart",state,style.reveal){
-        val candidates=all.filter{it.source!=Source.Local}
+        val candidates=all
         val activePreset by vm.wavePreset.collectAsStateWithLifecycle()
-        SmartWaveHero(
-            preset=activePreset,
-            onPlay={if(!vm.personalWave(candidates))browse(activePreset.queries.first())},
-            onConfigure=openVibe,
-            onSelectPreset={vm.selectWavePreset(it)}
-        )
+        WaveStage(vm,activePreset,openVibe){vm.requestWave(candidates)}
     }
-    revealItem("artists",state,style.reveal){
+    val last=vm.previousListen
+    if(last!=null && vm.now.value.item==null && podcast==(last.first.seconds>=900)){
+        revealItem("resume",state,style.reveal){ResumeCard(last.first,last.second){vm.resumeListen(last.first,last.second)}}
+    }
+    if(all.any{it.by.isNotBlank()})revealItem("artists",state,style.reveal){
         LazyRow(Modifier.padding(top=22.dp),horizontalArrangement=Arrangement.spacedBy(13.dp)){
             item{
                 Column(Modifier.width(72.dp).bounce("Добавить файлы",add),horizontalAlignment=Alignment.CenterHorizontally){
@@ -354,10 +275,12 @@ fun LazyListScope.home(vm:PlayerModel,all:List<Entry>,picks:List<Entry>,history:
         }
     }
     for(id in style.order.filterNot{it in style.hidden}){
+        if(id==5 && history.isEmpty())continue
+        if((id==3 && picks.isEmpty()) || (id==4 && picks.size<=10))continue
         val tracks=when(id){
             0->all.take(6)
             3->picks.take(10)
-            4->picks.drop(10).ifEmpty{picks.reversed()}.take(10)
+            4->picks.drop(10).take(10)
             5->history.take(10)
             else->emptyList()
         }
@@ -371,7 +294,10 @@ fun LazyListScope.home(vm:PlayerModel,all:List<Entry>,picks:List<Entry>,history:
             continue
         }
         revealItem("title$id",state,style.reveal){
-            Text(if(podcast && id==3)"Большие разговоры" else sectionNames[id],style=title,modifier=Modifier.padding(top=22.dp,bottom=12.dp))
+            Row(Modifier.fillMaxWidth().padding(top=18.dp,bottom=8.dp),verticalAlignment=Alignment.CenterVertically){
+                Text(if(podcast && id==3)"Большие разговоры" else sectionNames[id],style=title,modifier=Modifier.weight(1f))
+                if(tracks.size>1)Text("Слушать всё",Modifier.bounce("Слушать всё"){vm.play(tracks)}.padding(vertical=8.dp),fontSize=13.sp,color=mint)
+            }
         }
         if(id==1){
             revealItem("moods",state,style.reveal){
@@ -386,14 +312,21 @@ fun LazyListScope.home(vm:PlayerModel,all:List<Entry>,picks:List<Entry>,history:
             }
         }else if(tracks.isEmpty()){
             revealItem("empty$id",state,style.reveal){
-                if(id==5)Text("Здесь появятся прослушанные треки",color=muted)
-                else Text("Обновить подборку",Modifier.bounce("Обновить",vm::discover).padding(vertical=10.dp),color=mint)
+                val loading by vm.browsing.collectAsStateWithLifecycle()
+                if(loading)LoadingPicks() else Column(Modifier.surface(18,panel.copy(.60f)).padding(16.dp)){
+                    Text("Что будем слушать?",style=title.copy(fontSize=17.sp))
+                    Row(horizontalArrangement=Arrangement.spacedBy(20.dp)){
+                        Text("Открыть поиск",Modifier.bounce("Поиск музыки"){browse("")}.padding(vertical=12.dp),fontSize=14.sp,color=mint)
+                        if(!podcast)Text("Мои файлы",Modifier.bounce("Добавить файлы",add).padding(vertical=12.dp),fontSize=14.sp)
+                        else Text("Повторить",Modifier.bounce("Обновить",vm::discover).padding(vertical=12.dp),fontSize=14.sp)
+                    }
+                }
             }
         }else if(id==0 || style.layout==2){
             tracks.chunked(2).forEachIndexed{i,pair->
                 revealItem("grid$id/$i",state,style.reveal){
                     Row(Modifier.fillMaxWidth().padding(bottom=10.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                        pair.forEachIndexed{j,e->Pick(e,id==0,Modifier.weight(1f)){vm.play(tracks,i*2+j)}}
+                        pair.forEachIndexed{j,e->Pick(e,id==0,Modifier.weight(1f)){if(!podcast && vm.autoWave.value)vm.playRadio(e) else vm.play(tracks,i*2+j)}}
                         if(pair.size==1)Spacer(Modifier.weight(1f))
                     }
                 }
@@ -401,12 +334,12 @@ fun LazyListScope.home(vm:PlayerModel,all:List<Entry>,picks:List<Entry>,history:
         }else if(style.layout==1){
             revealItem("cards$id",state,style.reveal){
                 LazyRow(horizontalArrangement=Arrangement.spacedBy(14.dp)){
-                    itemsIndexed(tracks){i,e->Pick(e,false,Modifier.width(155.dp)){vm.play(tracks,i)}}
+                    itemsIndexed(tracks){i,e->Pick(e,false,Modifier.width(155.dp)){if(!podcast && vm.autoWave.value)vm.playRadio(e) else vm.play(tracks,i)}}
                 }
             }
         }else tracks.forEachIndexed{i,e->
             revealItem("row$id/$i",state,style.reveal){
-                Row(Modifier.fillMaxWidth().bounce(e.title){vm.play(tracks,i)}.padding(vertical=5.dp),verticalAlignment=Alignment.CenterVertically){
+                Row(Modifier.fillMaxWidth().bounce(e.title){if(!podcast && vm.autoWave.value)vm.playRadio(e) else vm.play(tracks,i)}.padding(vertical=5.dp),verticalAlignment=Alignment.CenterVertically){
                     Cover(e,Modifier.size(48.dp).clip(tile))
                     Column(Modifier.padding(horizontal=12.dp).weight(1f)){
                         Text(e.title,maxLines=1,fontWeight=FontWeight.Bold,overflow=TextOverflow.Ellipsis)

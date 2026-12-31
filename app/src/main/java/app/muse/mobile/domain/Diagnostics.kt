@@ -3,6 +3,7 @@ package app.muse.mobile.domain
 import kotlinx.coroutines.flow.MutableStateFlow
 
 object PlaybackReport {
+    val recovering=MutableStateFlow(false)
     val error=MutableStateFlow<String?>(null)
 }
 

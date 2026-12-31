@@ -93,7 +93,17 @@ fun ShaderAura(light:Color,middle:Color,deep:Color,phase:State<Float>,spread:Flo
         field.shader.setFloatUniform("drag",flow.floatValue)
         field.color("arrival",arrival.value)
         field.shader.setFloatUniform("spread",spread)
-        drawIntoCanvas{it.nativeCanvas.drawRect(0f,0f,size.width,size.height,field.paint)}
+        if(drawContext.canvas.nativeCanvas.isHardwareAccelerated){
+            drawIntoCanvas{it.nativeCanvas.drawRect(0f,0f,size.width,size.height,field.paint)}
+        }else{
+            // Software captures and remote displays can't execute an Android RuntimeShader.
+            drawRect(Brush.verticalGradient(listOf(deep,Color(0xff100f18))))
+            val t=phase.value
+            drawRect(Brush.radialGradient(listOf(light.copy(.82f),Color.Transparent),
+                Offset(size.width*(.3f+.18f*cos(t)),size.height*.32f),size.width*1.1f))
+            drawRect(Brush.radialGradient(listOf(middle.copy(.74f),Color.Transparent),
+                Offset(size.width*(.7f-.16f*cos(t)),size.height*.57f),size.width*.94f))
+        }
         drawRect(Color.Black.copy(.42f))
     }
     return true

@@ -33,7 +33,9 @@ class PlaybackService: MediaSessionService(){
 
     override fun onCreate(){
         super.onCreate()
-        val transport=http.newBuilder().followRedirects(true).followSslRedirects(false)
+        val options=getSharedPreferences("library",0)
+        val router=StreamRouter(catalog,scope){options.getBoolean("economy",false)}
+        val transport=http.newBuilder().callTimeout(0,java.util.concurrent.TimeUnit.MILLISECONDS).followRedirects(true).followSslRedirects(false)
             .addNetworkInterceptor { chain->
                 val original=chain.request()
                 val request=if(app.tumbers.pipe.YouTubeClientConfig.matches(original.url.host))
@@ -41,7 +43,9 @@ class PlaybackService: MediaSessionService(){
                 else original
                 if(!request.isHttps)throw IOException("Требуется HTTPS")
                 val response=chain.proceed(request)
-                if(response.header("Content-Type").orEmpty().startsWith("video/",true)){
+                val contentType=response.header("Content-Type").orEmpty().substringBefore(';').trim()
+                if(response.isSuccessful && contentType.startsWith("video/",true) &&
+                    !contentType.equals("video/mp2t",true) && !contentType.equals("video/iso.segment",true)){
                     response.close()
                     throw IOException("Видеопоток отклонён")
                 }
@@ -49,7 +53,7 @@ class PlaybackService: MediaSessionService(){
             }.build()
         val upstream=DefaultDataSource.Factory(this,OkHttpDataSource.Factory(transport)
             .setUserAgent(app.tumbers.pipe.Pipe.AGENT))
-        val sources=LazyAudioFactory(cacheDir,catalog,DefaultMediaSourceFactory(upstream))
+        val sources=LazyAudioFactory(cacheDir,router,DefaultMediaSourceFactory(upstream))
         val load=DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000,50_000,1_500,3_000)
             .setPrioritizeTimeOverSizeThresholds(true).build()
@@ -64,8 +68,8 @@ class PlaybackService: MediaSessionService(){
             .setMediaSourceFactory(sources).setTrackSelector(selector).setLoadControl(load)
             .build()
 
-        val options=getSharedPreferences("library",0)
         player.skipSilenceEnabled=options.getBoolean("silence",false)
+        PlaybackGain.bind(player,scope,options)
         Sleep.bind(player,scope)
         val marks=Bookmarks(player,getSharedPreferences("library",0))
         player.addListener(marks)
@@ -78,36 +82,23 @@ class PlaybackService: MediaSessionService(){
             .setChannelId("tumbers.playback").setNotificationId(61).build()
         notification.setSmallIcon(R.drawable.note)
         setMediaNotificationProvider(notification)
-        val continuity=Continuity(player,catalog,scope,getSharedPreferences("library",0)){
-            android.widget.Toast.makeText(applicationContext,"Переключено на резервный поток",
+        val continuity=Continuity(player,catalog,scope,options,router){
+            android.widget.Toast.makeText(applicationContext,"Воспроизведение восстановлено",
                 android.widget.Toast.LENGTH_SHORT).show()
         }
         player.addListener(continuity)
         var warmed:String?=null
-        var retryId:String?=null
+
         player.addListener(object:Player.Listener {
             override fun onPlayerError(error:PlaybackException){
                 val httpError=generateSequence<Throwable>(error){it.cause}
                     .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
-                val id=player.currentMediaItem?.mediaId
                 val code=httpError?.responseCode
-                if(id!=null && id.startsWith("https://") && code in listOf(401,403,410) && retryId!=id){
-                    retryId=id
-                    val resume=player.currentPosition.coerceAtLeast(0)
-                    val failedIndex=player.currentMediaItemIndex
-                    catalog.invalidate(preferred[id]?:id)
-                    PlaybackReport.error.value=null
-                    scope.launch {
-                        yield()
-                        if(player.currentMediaItemIndex==failedIndex && player.currentMediaItem?.mediaId==id && player.playerError!=null){
-                            player.seekTo(failedIndex,resume)
-                            player.prepare()
-                        }
-                    }
-                }else{
-                    val message=(if(code==null)error.errorCodeName else "HTTP "+code)+" · "+error.explain()
-                    if(!continuity.recover(message))PlaybackReport.error.value=message
-                }
+                val message=(if(code==null)error.errorCodeName else "HTTP "+code)+" · "+error.explain()
+                val temporary=code in listOf(408,500,502,503,504) ||
+                    generateSequence<Throwable>(error){it.cause}.any{it is java.net.SocketException ||
+                        it is java.net.SocketTimeoutException || it is java.net.UnknownHostException}
+                if(!continuity.recover(message,code,temporary))PlaybackReport.error.value=message
             }
             override fun onPlaybackStateChanged(state:Int){
                 if(state==Player.STATE_READY)PlaybackReport.error.value=null
@@ -130,7 +121,7 @@ class PlaybackService: MediaSessionService(){
                     player.isPlaying
                 )
                 warmed=null
-                if(retryId!=item?.mediaId)retryId=null
+
                 player.preloadConfiguration=ExoPlayer.PreloadConfiguration.DEFAULT
                 PlaybackReport.error.value=null
                 lookup?.cancel()
@@ -155,28 +146,15 @@ class PlaybackService: MediaSessionService(){
                 if(player.skipSilenceEnabled!=silence)player.skipSilenceEnabled=silence
                 val norm=options.getBoolean("normalize",false)
                 if(ToneControl.normalized.value!=norm)ToneControl.applyNormalization(norm)
-                val cfSec=options.getInt("crossfade",3).coerceIn(0,8)
-                if(cfSec>0 && Sleep.deadline.value==0L && player.isPlaying && player.duration>30_000 && player.hasNextMediaItem()){
-                    val rem=player.duration-player.currentPosition
-                    val pos=player.currentPosition
-                    val fadeInWindow=(minOf(cfSec,2)*1000L)
-                    val gain=when{
-                        rem in 1..(cfSec*1000L)->crossfadeGain(rem,cfSec)
-                        pos in 0..fadeInWindow->(pos/fadeInWindow.toFloat()).coerceIn(0.25f,1f)
-                        else->1f
-                    }
-                    if(kotlin.math.abs(player.volume-gain)>0.02f)player.volume=gain
-                }
                 if(player.isPlaying && player.isCurrentMediaItemSeekable && options.getBoolean("sponsor",true) &&
-                    !preferred.containsKey(player.currentMediaItem?.mediaId.orEmpty()))
+                    player.currentMediaItem?.let{router.source(it).url==it.mediaId}==true)
                     skips.skipTo(player.currentPosition,player.duration)?.let(player::seekTo)
                 if(player.isPlaying && shouldPreload(player.currentPosition,player.duration,player.hasNextMediaItem())){
                     val id=player.getMediaItemAt(player.nextMediaItemIndex).mediaId
                     if(warmed!=id){
                         warmed=id
-                        if(!offlinePath(cacheDir,id).isFile && id.contains("soundcloud.com/"))scope.launch(Dispatchers.IO){
-                            try{catalog.resolve(id)}catch(_:IOException){ /* foreground loader reports errors */ }
-                        }
+                        // Media3 preloads the logical next item through the same stream router.
+                        // A second independent resolve here competes with the current transfer.
                         player.preloadConfiguration=ExoPlayer.PreloadConfiguration(3_000_000L)
                     }
                 }
@@ -193,6 +171,8 @@ class PlaybackService: MediaSessionService(){
     }
 
     override fun onDestroy(){
+        PlaybackReport.recovering.value=false
+        PlaybackReport.error.value=null
         ToneControl.close()
         Sleep.set(0)
         scope.cancel()

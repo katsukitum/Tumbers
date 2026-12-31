@@ -80,7 +80,7 @@ fun ArtworkPager(now:Now,flow:MutableFloatState,arrival:MutableState<Color>,visi
     val tilt=rememberTilt(visible && style.tilt)
     val current=now.index.coerceIn(now.queue.indices)
     val pager=rememberPagerState(initialPage=current){now.queue.size}
-    val shades=remember(now.queue){mutableStateMapOf<Int,Tones>()}
+    val shades=remember{mutableStateMapOf<Int,Tones>()}
     LaunchedEffect(current,pager){
         snapshotFlow{(pager.currentPage-current+pager.currentPageOffsetFraction).coerceIn(-1f,1f)}.collect{
             flow.floatValue=it
@@ -102,8 +102,10 @@ fun ArtworkPager(now:Now,flow:MutableFloatState,arrival:MutableState<Color>,visi
         }
     }
     val playingScale by animateFloatAsState(if(now.playing)1f else 1f-.09f*open,spring(.74f,245f),label="sleeve")
-    LaunchedEffect(current,now.queue.size){
-        if(pager.currentPage!=current)pager.animateScrollToPage(current)
+    LaunchedEffect(current){
+        if(pager.currentPage!=current){
+            if(visible && abs(pager.currentPage-current)==1)pager.animateScrollToPage(current) else pager.scrollToPage(current)
+        }
     }
     LaunchedEffect(pager){
         snapshotFlow{pager.settledPage}.drop(1).collect{page->
@@ -123,7 +125,12 @@ fun ArtworkPager(now:Now,flow:MutableFloatState,arrival:MutableState<Color>,visi
             LaunchedEffect(bitmap,current,entry.url){
                 
                 val b=bitmap
-                if(b==null){if(page==current && entry.art==null)onColor(Tones());return@LaunchedEffect}
+                if(b==null){
+                    val fallback=sleeveColors(entry)
+                    shades[page]=fallback
+                    if(page==current)onColor(fallback)
+                    return@LaunchedEffect
+                }
                 val p=withContext(Dispatchers.Default){
                     Palette.from(b).maximumColorCount(18).generate()
                 }
@@ -163,7 +170,7 @@ fun ArtworkPager(now:Now,flow:MutableFloatState,arrival:MutableState<Color>,visi
                     glass->Modifier.border(1.dp,Color.White.copy(.66f),RoundedCornerShape(20.dp)).padding(9.dp).clip(RoundedCornerShape(14.dp))
                     else->Modifier
                 })){
-                if(bitmap==null)Art(3,Modifier.fillMaxSize())
+                if(bitmap==null)Sleeve(entry,Modifier.fillMaxSize())
                 if(entry.art!=null)AsyncImage(image,entry.title,Modifier.fillMaxSize().graphicsLayer{
                     translationX=-offset*size.width*.18f
                     scaleX=1f+abs(offset)*.35f;scaleY=scaleX

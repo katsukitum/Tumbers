@@ -16,10 +16,15 @@ class Bookmarks(private val player:Player,private val prefs:SharedPreferences):P
     private var last=-1L
     fun save(force:Boolean=false){
         val item=player.currentMediaItem?:return
-        if((item.mediaMetadata.extras?.getLong("seconds")?:0)<900)return
         val pos=player.currentPosition
         if(!force && last==pos/5000)return
         last=pos/5000
+        val duration=player.duration
+        val resumable=pos>=5000 && (duration<=0 || pos<duration-5000)
+        if(player.isPlaying || prefs.getString("lastTrack",null)==item.mediaId){
+            prefs.edit().putString("lastTrack",item.mediaId)
+                .putLong("lastTime",if(resumable)pos else 0L).apply()
+        }
         record(item,pos)
     }
     private fun record(item:MediaItem,pos:Long){

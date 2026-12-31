@@ -17,7 +17,17 @@ interface Catalog {
     fun search(query:String,kind:Kind): Flow<Batch>
     suspend fun soundCloud(query:String):List<Entry>
     suspend fun expand(entry:Entry):List<Entry>
+    suspend fun related(entry:Entry):List<Entry> = emptyList()
     fun resolve(url:String):Link
+    fun variants(url:String):List<Link> = listOf(resolve(url))
+    suspend fun alternate(entry:Entry):Entry?{
+        val query=Matching.query(entry)
+        if(query.isBlank() || entry.source==Source.Local)return null
+        if(entry.source==Source.YouTube)return Matching.fallback(entry,soundCloud(query))
+        val hits=mutableListOf<Entry>()
+        search(query,Kind.Track).collect { hits+=it.entries }
+        return Matching.fallback(entry,hits)
+    }
     fun invalidate(url:String)
     suspend fun segments(url:String):List<Segment>
 }

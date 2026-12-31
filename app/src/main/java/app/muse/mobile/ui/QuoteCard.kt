@@ -29,7 +29,7 @@ internal fun parseLrcSearchMatch(json:String):String? = runCatching{
 internal fun findTrackByLyricLine(phrase:String):String? = runCatching{
     val url=okhttp3.HttpUrl.Builder().scheme("https").host("lrclib.net").addPathSegments("api/search")
         .addQueryParameter("q",phrase).build()
-    val req=okhttp3.Request.Builder().url(url).header("User-Agent","Tumbers/4.0 (Android)").build()
+    val req=okhttp3.Request.Builder().url(url).header("User-Agent","Tumbers/5.0 (Android)").build()
     lrcSearchHttp.newCall(req).execute().use{r->
         if(!r.isSuccessful)return null
         parseLrcSearchMatch(r.body?.string()?:"[]")

@@ -15,15 +15,16 @@ import kotlinx.coroutines.android.asCoroutineDispatcher
 /** Choose the parser AFTER URL resolution; opaque URIs cannot identify a manifest. */
 internal class LazyAudioFactory(
     private val cache:java.io.File,
-    private val catalog:Catalog,
+    private val router:StreamRouter,
     private val delegate:DefaultMediaSourceFactory
 ):MediaSource.Factory by delegate {
     override fun createMediaSource(mediaItem:MediaItem):MediaSource {
-        val copy=offlinePath(cache,mediaItem.mediaId)
-        if(copy.isFile)return delegate.createMediaSource(mediaItem.buildUpon().setUri(android.net.Uri.fromFile(copy)).build())
         val uri=requireNotNull(mediaItem.localConfiguration).uri
-        if(uri.scheme=="content")return delegate.createMediaSource(mediaItem)
-        return LazyAudioSource(mediaItem,catalog,delegate)
+        val copy=offlinePath(cache,mediaItem.mediaId)
+        if(uri.scheme=="content"){
+            return delegate.createMediaSource(if(copy.isFile)mediaItem.buildUpon().setUri(android.net.Uri.fromFile(copy)).build() else mediaItem)
+        }
+        return LazyAudioSource(mediaItem,router,delegate,copy)
     }
 }
 
@@ -33,12 +34,13 @@ internal fun Delivery.mime():String?=when(this){
     Delivery.PROGRESSIVE_HTTP->null
 }
 
-internal val preferred=java.util.concurrent.ConcurrentHashMap<String,String>()
+
 
 private class LazyAudioSource(
     private val logical:MediaItem,
-    private val catalog:Catalog,
-    private val delegate:DefaultMediaSourceFactory
+    private val router:StreamRouter,
+    private val delegate:DefaultMediaSourceFactory,
+    private val copy:java.io.File
 ):CompositeMediaSource<Unit>(){
     private var child:MediaSource?=null
     private var resolving:Job?=null
@@ -52,26 +54,7 @@ private class LazyAudioSource(
         val playback=Handler(checkNotNull(Looper.myLooper())).asCoroutineDispatcher()
         resolving=CoroutineScope(playback).launch {
             try {
-                val song=logical.entry()
-                val query=Matching.query(song)
-                val first=if(song.source==Source.YouTube && query.isNotBlank() &&
-                    logical.mediaMetadata.extras?.getBoolean("direct")!=true){
-                    try{Matching.fallback(song,catalog.soundCloud(query))}
-                    catch(x:CancellationException){throw x}catch(_:Exception){null}
-                }else null
-                ensureActive()
-                val link=withContext(Dispatchers.IO){
-                    val candidate=first?.let{
-                        try{catalog.resolve(it.url)}catch(_:IOException){null}
-                    }
-                    if(candidate!=null){
-                        preferred[song.url]=first.url
-                        candidate
-                    }else{
-                        preferred.remove(song.url)
-                        catalog.resolve(song.url)
-                    }
-                }
+                val link=router.open(logical,copy)
                 ensureActive()
                 val playable=logical.buildUpon().setUri(link.url).setMimeType(link.delivery.mime()).build()
                 val source=delegate.createMediaSource(playable)
@@ -98,7 +81,7 @@ private class LazyAudioSource(
     override fun releasePeriod(mediaPeriod:MediaPeriod){checkNotNull(child).releasePeriod(mediaPeriod)}
     override fun releaseSourceInternal(){
         resolving?.cancel()
-        preferred.remove(logical.mediaId)
+
         super.releaseSourceInternal()
         child=null
         failure=null

@@ -27,7 +27,7 @@ abstract class Wiring {
     companion object {
         @Provides @Singleton fun client():OkHttpClient = OkHttpClient.Builder()
             .cookieJar(okhttp3.CookieJar.NO_COOKIES)
-            .connectTimeout(8,TimeUnit.SECONDS).readTimeout(15,TimeUnit.SECONDS)
+            .connectTimeout(6,TimeUnit.SECONDS).readTimeout(12,TimeUnit.SECONDS).callTimeout(16,TimeUnit.SECONDS)
             .followSslRedirects(false).build()
     }
 }

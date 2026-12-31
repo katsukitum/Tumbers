@@ -39,21 +39,48 @@ class AudioExtractorRepository @Inject constructor(private val http: OkHttpClien
     override suspend fun soundCloud(query:String)=withContext(Dispatchers.IO){
         ContentFilter.filter(Pipe.search(false,query,Kind.Track.name).map{it.entryOf(Source.SoundCloud,Kind.Track)})
     }
+    private val suggestions=object:LinkedHashMap<String,Pair<Long,List<Entry>>>(24,.75f,true){
+        override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,Pair<Long,List<Entry>>>)=size>32
+    }
+    override suspend fun related(entry:Entry):List<Entry>{
+        if(entry.source==Source.Local)return emptyList()
+        val now=android.os.SystemClock.elapsedRealtime()
+        synchronized(suggestions){suggestions[entry.url]}?.let{(whenFetched,rows)->
+            if(now-whenFetched in 0..120000)return rows
+        }
+        val clean=runInterruptible(Dispatchers.IO){
+            ContentFilter.filter(Pipe.related(entry.url).take(45).map{it.entryOf(entry.source,Kind.Track)})
+        }
+        if(clean.isNotEmpty())synchronized(suggestions){suggestions[entry.url]=now to clean}
+        return clean
+    }
     override suspend fun expand(entry:Entry)=withContext(Dispatchers.IO){
         if(entry.kind==Kind.Track)return@withContext listOf(entry)
         ContentFilter.filter(Pipe.expand(entry.url,entry.kind==Kind.Artist).map{it.entryOf(entry.source,Kind.Track)})
     }
     override fun invalidate(url:String){links.invalidate(url)}
     // Called on Media3 loader threads. Never persist temporary URLs.
-    override fun resolve(url:String):Link=links.resolve(url){
+    override fun resolve(url:String):Link=variants(url).first()
+    override fun variants(url:String):List<Link> = links.variants(url){
         try{
-            val available=Pipe.audio(url)
-            val best=(if(url.contains("soundcloud.com/"))available.firstOrNull{it.delivery=="HLS"} else null)
-                ?:available.firstOrNull()
-                ?:throw IOException("Нет отдельных аудиопотоков HLS, DASH или Progressive")
-            val expiry=best.url.toHttpUrlOrNull()?.queryParameter("expire")?.toLongOrNull()?.times(1000)
-            Link(best.url,minOf(expiry?:Long.MAX_VALUE,System.currentTimeMillis()+600000),best.bitrate,Delivery.valueOf(best.delivery))
-        } catch(e:Exception){throw IOException(e.explain(),e)}
+            val now=System.currentTimeMillis()
+            Pipe.audio(url).distinctBy{it.url}.mapNotNull{audio->
+                val uri=audio.url.toHttpUrlOrNull()?.takeIf{it.isHttps}?:return@mapNotNull null
+                val expiry=uri.queryParameter("expire")?.toLongOrNull()?.times(1000)
+                if(expiry!=null && expiry<=now)return@mapNotNull null
+                Link(audio.url,minOf(expiry?:Long.MAX_VALUE,now+600000),audio.bitrate,
+                    Delivery.valueOf(audio.delivery))
+            }.sortedWith(compareByDescending<Link>{url.contains("soundcloud.com/") && it.delivery==Delivery.HLS}
+                .thenByDescending{it.bitrate})
+        }catch(e:Exception){throw IOException(e.explain(),e)}
+    }
+    override suspend fun alternate(entry:Entry):Entry?{
+        if(entry.source!=Source.SoundCloud)return super.alternate(entry)
+        val query=Matching.query(entry).ifBlank{return null}
+        return withContext(Dispatchers.IO){
+            val hits=Pipe.search(true,query,Kind.Track.name).map{it.entryOf(Source.YouTube,Kind.Track)}
+            Matching.fallback(entry,ContentFilter.filter(hits))
+        }
     }
     override suspend fun segments(url:String):List<Segment> = withContext(Dispatchers.IO){
         val id=url.toHttpUrlOrNull()?.queryParameter("v")?:return@withContext emptyList()

@@ -51,7 +51,7 @@ val lime:Color @Composable get()=LocalAccent.current
 @OptIn(ExperimentalTextApi::class)
 private val onest=FontFamily(
     *listOf(100,200,300,400,500,600,700,800).map{w->
-        Font(R.font.onest,FontWeight(w),variationSettings=FontVariation.Settings(FontVariation.weight(800)))
+        Font(R.font.onest,FontWeight(w),variationSettings=FontVariation.Settings(FontVariation.weight(w)))
     }.toTypedArray(),
     Font(R.font.onest,FontWeight(900),variationSettings=FontVariation.Settings(FontVariation.weight(900)))
 )
@@ -133,23 +133,23 @@ fun Equalizer(){
 }
 
 @Composable
-fun RowTrack(e:Entry,marked:Boolean,select:()->Unit,extra:()->Unit,add:Boolean,playing:Boolean=false,hideArtist:(()->Unit)?=null){
+fun RowTrack(e:Entry,marked:Boolean,select:()->Unit,extra:()->Unit,add:Boolean,playing:Boolean=false,hideArtist:(()->Unit)?=null,upNext:(()->Unit)?=null,radio:(()->Unit)?=null){
     var menu by remember(e.url){mutableStateOf(false)}
-    Row(Modifier.fillMaxWidth().padding(vertical=9.dp),verticalAlignment=Alignment.CenterVertically){
+    Row(Modifier.fillMaxWidth().padding(vertical=7.dp),verticalAlignment=Alignment.CenterVertically){
         Row(Modifier.weight(1f).bounce(e.title,select),verticalAlignment=Alignment.CenterVertically){
-            Cover(e,Modifier.size(78.dp).clip(tile))
-            Column(Modifier.weight(1f).padding(start=18.dp)){
-                Text(e.title,fontWeight=FontWeight.ExtraBold,maxLines=1,fontSize=17.sp,color=if(playing)mint else Color.White,overflow=TextOverflow.Ellipsis)
-                Text(e.by.ifBlank{"Tumbers"},Modifier.padding(top=6.dp),maxLines=1,fontSize=15.sp,color=Color(0xffd0d1db),overflow=TextOverflow.Ellipsis)
+            Cover(e,Modifier.size(56.dp).clip(tile))
+            Column(Modifier.weight(1f).padding(start=12.dp,end=4.dp)){
+                Text(e.title,fontWeight=FontWeight.ExtraBold,maxLines=1,fontSize=16.sp,color=if(playing)mint else Color.White,overflow=TextOverflow.Ellipsis)
+                Text(e.by.ifBlank{"Tumbers"},Modifier.padding(top=3.dp),maxLines=1,fontSize=13.sp,color=Color(0xffabaeba),overflow=TextOverflow.Ellipsis)
             }
         }
-        if(playing)Equalizer()
+        if(playing)Equalizer() else if(e.seconds>0)Text(trackTime(e.seconds),fontSize=12.sp,color=muted,style=LocalTextStyle.current.copy(fontFeatureSettings="tnum"))
         Press("Действия",{menu=true}){
             Canvas(Modifier.size(26.dp)){repeat(3){drawCircle(Color.White,2.dp.toPx(),Offset(size.width*(.1f+.4f*it),center.y))}}
         }
     }
     if(menu)androidx.compose.ui.window.Dialog({menu=false}){
-        Column(Modifier.surface(26).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+        Column(Modifier.surface(26).verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
             Text(e.title,style=title,maxLines=2,overflow=TextOverflow.Ellipsis)
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
                 Text(e.by,color=muted,maxLines=1)
@@ -157,6 +157,12 @@ fun RowTrack(e:Entry,marked:Boolean,select:()->Unit,extra:()->Unit,add:Boolean,p
             Text(if(e.kind==Kind.Track)"Слушать" else "Открыть",Modifier.fillMaxWidth().bounce("Открыть"){menu=false;select()}.padding(vertical=10.dp))
             if(e.kind==Kind.Track)Text(if(add)"Добавить в очередь" else if(marked)"Убрать из любимого" else "В любимое",
                 Modifier.fillMaxWidth().bounce("Выбрать"){menu=false;extra()}.padding(vertical=10.dp),color=mint)
+            if(upNext!=null && e.kind==Kind.Track)Text("Включить следующим",Modifier.fillMaxWidth().bounce("Включить следующим"){
+                menu=false;upNext()
+            }.padding(vertical=10.dp))
+            if(radio!=null && e.kind==Kind.Track && e.seconds<900)Text("Волна по треку",Modifier.fillMaxWidth().bounce("Волна по треку"){
+                menu=false;radio()
+            }.padding(vertical=10.dp))
             if(hideArtist!=null && e.by.isNotBlank() && e.source!=Source.Local){
                 Text("Скрыть артиста навсегда",Modifier.fillMaxWidth().bounce("Скрыть артиста навсегда"){menu=false;hideArtist()}.padding(vertical=10.dp),color=Color(0xffff6b6b))
             }
@@ -195,7 +201,7 @@ fun Mark(i:Int,color:Color){
                 3->{line(4f,3f,4f,21f);line(9f,3f,9f,21f);line(14f,3f,20f,21f)}
                 4->{drawCircle(color,5f,Offset(12f,7f),style=pen);drawArc(color,180f,180f,false,Offset(2f,15f),Size(20f,15f),style=pen)}
                 5->repeat(4){drawRoundRect(color,Offset(2f+11*(it%2),2f+11*(it/2)),Size(9f,9f),CornerRadius(2f))}
-                6->{drawCircle(color,3f,style=pen);drawPath(Path().apply{
+                6->{drawCircle(color,3f,Offset(12f,12f),style=pen);drawPath(Path().apply{
                     repeat(6){val a=it*PI/3;val x=12f+10*sin(a).toFloat();val y=12f-10*cos(a).toFloat()
                         if(it==0)moveTo(x,y) else lineTo(x,y)};close()
                 },color,style=pen)}
@@ -248,7 +254,7 @@ fun TumbersScreen(vm:PlayerModel)=Styled{RootScreen(vm)}
     val style=LocalStyle.current
     val purple=purple
     val state=vm.now.collectAsStateWithLifecycle()
-    val now by remember{derivedStateOf{state.value.copy(position=0L)}}
+    val now by remember{derivedStateOf{state.value.copy(position=0L,buffered=0L)}}
     val search by vm.search.collectAsStateWithLifecycle()
     val liked by vm.liked.collectAsStateWithLifecycle()
     val files by vm.files.collectAsStateWithLifecycle()
@@ -267,14 +273,16 @@ fun TumbersScreen(vm:PlayerModel)=Styled{RootScreen(vm)}
     LaunchedEffect(style.podcasts,style.musicOnly,filter){
         if((!style.podcasts || style.musicOnly) && filter==1)vm.switchChannel(0)
     }
-    val filtered=remember(search.hits,filter){search.hits.filter{it.inChannel(filter==1)}}
+    val filtered=remember(search.hits,filter,search.query,style.musicOnly){
+        search.hits.filter{it.source==Source.Local || it.inChannel(filter==1,if(style.musicOnly)"" else search.query)}
+    }
 
     var music by rememberSaveable{mutableIntStateOf(1)}
     var detail by rememberSaveable{mutableStateOf("")}
     val picks by vm.picks.collectAsStateWithLifecycle()
     val taste by vm.taste.collectAsStateWithLifecycle()
     var showWave by rememberSaveable{mutableStateOf(false)}
-    val collection=remember(history,liked,files,now.queue){(liked+files+history+now.queue).distinctBy{it.url}}
+    val collection=remember(history,liked,files,now.queue){(history+liked+files+now.queue).distinctBy{it.url}}
     val blocked by vm.blocked.collectAsStateWithLifecycle()
     val all=remember(collection,picks,blocked){(collection+picks).distinctBy{it.url}.filterNot{it.url in blocked}}
     val vmContext=LocalContext.current
@@ -305,15 +313,16 @@ fun TumbersScreen(vm:PlayerModel)=Styled{RootScreen(vm)}
     fun browse(text:String){
         go(1);vm.find(text,Kind.Track);scope.launch{states[1].scrollToItem(0)}
     }
-    fun importMusic(){pick.launch(arrayOf("audio/*"));chosen=3;go(3)}
+    fun importMusic(){pick.launch(arrayOf("audio/*"));chosen=4;go(3)}
     LaunchedEffect(tab,filtered.firstOrNull()?.url){vm.warm(if(tab==1)filtered.firstOrNull() else null)}
     LaunchedEffect(Unit){if(vm.picks.value.isEmpty())vm.discover()}
     BackHandler(!expanded && tab!=0){
         when{detail.isNotEmpty()->detail="";tab==1&&search.query.isNotEmpty()->vm.find("");else->go(0)}
     }
     CompositionLocalProvider(LocalContentColor provides Color.White,LocalArt provides ImageBitmap.imageResource(R.drawable.collection),
-        LocalTextStyle provides TextStyle(fontFamily=typeface,fontSize=16.sp,letterSpacing=(-.5).sp,fontWeight=FontWeight.ExtraBold)){
+        LocalTextStyle provides TextStyle(fontFamily=typeface,fontSize=16.sp,letterSpacing=(-.5).sp,fontWeight=FontWeight.SemiBold)){
         Box(Modifier.fillMaxSize().background(ink).navigationBarsPadding().safeDrawingPadding()){
+            if(tab==0)HomeWash(mint)
             val backdrop=rememberGraphicsLayer()
             val capture=if(android.os.Build.VERSION.SDK_INT>=31)Modifier.fillMaxSize().drawWithContent{
                 backdrop.record{this@drawWithContent.drawContent()}
@@ -326,9 +335,10 @@ fun TumbersScreen(vm:PlayerModel)=Styled{RootScreen(vm)}
                     3->library
                     else->emptyList()
                 }
-                LazyColumn(Modifier.fillMaxSize(),state=states[screen],contentPadding=PaddingValues(24.dp,18.dp,24.dp,if(now.item==null)110.dp else 180.dp)){
+                LazyColumn(Modifier.fillMaxSize(),state=states[screen],contentPadding=PaddingValues(18.dp,14.dp,18.dp,if(now.item==null)110.dp else 180.dp)){
                     item{
-                        Box(Modifier.fillMaxWidth().then(if(screen==0)Modifier.headerMotion(states[0],style.reveal) else Modifier).padding(bottom=18.dp),contentAlignment=Alignment.Center){
+                        if(screen==0)HomeHeading({browse("")},{go(4)},{go(2)},states[0],style.reveal)
+                        else Box(Modifier.fillMaxWidth().then(if(screen==0)Modifier.headerMotion(states[0],style.reveal) else Modifier).padding(bottom=18.dp),contentAlignment=Alignment.Center){
                             Press("Разделы",{if(detail.isNotEmpty())detail="" else go(if(screen==0)2 else 0)},Modifier.align(Alignment.CenterStart)){
                                 Mark(5,muted)
                             }
@@ -344,7 +354,7 @@ fun TumbersScreen(vm:PlayerModel)=Styled{RootScreen(vm)}
                         }
                     }
                     if(!style.nav)item("navigation"){Chips(listOf("Главная","Поиск","Медиатека","Настройки"),listOf(0,1,3,4).indexOf(screen)){go(listOf(0,1,3,4)[it])}}
-                    if(screen==0 && style.podcasts && !style.musicOnly)item("channels"){Chips(channels,filter,vm::switchChannel)}
+                    if(screen==0 && style.podcasts && !style.musicOnly)item("channels"){ChannelTabs(filter,vm::switchChannel)}
                     when(screen){
                         0->home(vm,all.filter{it.inChannel(filter==1)},picks.filterNot{it.url in blocked},history.filter{it.inChannel(filter==1)},states[0],style,::browse,::importMusic,{showWave=true},filter==1)
                         4->item{Rise(0){Column{Settings(vm)}}}
@@ -401,9 +411,10 @@ fun TumbersScreen(vm:PlayerModel)=Styled{RootScreen(vm)}
                                         when{
                                             e.kind!=Kind.Track->vm.expand(e)
                                             screen==3&&chosen==2->vm.jump(i)
+                                            screen==1 && !search.collection && vm.autoWave.value && filter==0 && e.source!=Source.Local && e.seconds<900->vm.playRadio(e)
                                             else->vm.play(itemsOnScreen,i)
                                         }
-                                    },{if(screen==1)vm.append(e)else like(e)},screen==1,now.playing&&now.item?.url==e.url,{vm.hideArtist(e.by)})
+                                    },{if(screen==1)vm.append(e)else like(e)},screen==1,now.playing&&now.item?.url==e.url,{vm.hideArtist(Matching.artistOf(e).ifBlank{e.by})},{vm.playNext(e)},{vm.wave(true);vm.playRadio(e)})
                                 }
                             }
                         }
@@ -420,11 +431,13 @@ fun TumbersScreen(vm:PlayerModel)=Styled{RootScreen(vm)}
             }
             if(style.nav)Box(Modifier.align(Alignment.BottomCenter).graphicsLayer{translationY=100.dp.toPx()*opening.floatValue}){Dock(tab,backdrop,::go)}
             now.item?.let{e->PlayerSheet(now,e,vm,state,opening,expanded,{expanded=it},liked.any{it.url==e.url}){like(e)}}
+            PlaybackNotice(vm)
+            LaunchedEffect(message){if(message.isNotBlank()){delay(3200);if(vm.message.value==message)vm.message.value=""}}
             if(message.isNotEmpty())Text(message.replace(Regex("(?i)youtube|soundcloud|(?<![a-zа-я0-9])(yt|sc)(?![a-zа-я0-9])"),"каталог")+"  ×",fontSize=13.sp,color=ink,modifier=Modifier.align(Alignment.TopCenter)
                 .background(mint,tile).clickable{vm.message.value=""}.padding(14.dp))
             if(showWave || (!taste.onboarded && liked.isEmpty() && history.isEmpty())){
                 WaveSheet(
-                    initial=taste,
+                    initial=taste,vm=vm,
                     onApply={g,a,cfg->showWave=false;vm.applyWave(g,a,cfg)},
                     onDismiss={showWave=false;vm.dismissWave()}
                 )

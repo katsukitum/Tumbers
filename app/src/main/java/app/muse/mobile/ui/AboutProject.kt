@@ -39,7 +39,7 @@ internal val clawdMatrix=listOf(
 internal val clawdPhrases=listOf(
     "Компилирую биты...",
     "Моя волна настроена!",
-    "Tumbers 4.0 готов!"
+    "Tumbers 5.0 готов!"
 )
 
 private val pixelNote=listOf(
@@ -141,7 +141,7 @@ fun AboutProject(){
         horizontalAlignment=Alignment.CenterHorizontally
     ){
         ClawdMascot(showBubble=true)
-        Text("Tumbers 4.0",style=title.copy(fontWeight=FontWeight.Black,fontSize=24.sp),modifier=Modifier.padding(top=6.dp))
+        Text("Tumbers 5.0",style=title.copy(fontWeight=FontWeight.Black,fontSize=24.sp),modifier=Modifier.padding(top=6.dp))
         Text(
             "Музыкальный плеер нового поколения без рекламы и границ",
             Modifier.padding(vertical=10.dp),fontSize=14.sp,color=muted,textAlign=TextAlign.Center

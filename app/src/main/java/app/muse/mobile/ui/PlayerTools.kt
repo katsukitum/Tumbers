@@ -71,10 +71,10 @@ fun ToolIcon(kind:String,tint:Color=Color.White){
 }
 
 @Composable
-fun PlayerHeader(text:Boolean,down:()->Unit,queue:()->Unit){
+fun PlayerHeader(text:Boolean,down:()->Unit,queue:()->Unit,wave:Boolean=false){
     Row(Modifier.fillMaxWidth().height(52.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
         Press("Свернуть",down){Glyph("down")}
-        Text(if(text)"ТЕКСТ ПЕСНИ" else "СЕЙЧАС ИГРАЕТ",fontSize=12.sp,letterSpacing=1.8.sp,fontWeight=FontWeight.Bold)
+        Text(if(text)"ТЕКСТ ПЕСНИ" else if(wave)"МОЯ ВОЛНА" else "СЕЙЧАС ИГРАЕТ",fontSize=12.sp,letterSpacing=1.8.sp,fontWeight=FontWeight.Bold)
         Press("Очередь",queue){ToolIcon("queue")}
     }
 }
@@ -109,6 +109,7 @@ private fun Action(text:String,click:()->Unit){
 @Composable
 fun PlayerDialog(page:String,e:Entry,vm:PlayerModel,state:State<Now>,open:(String)->Unit){
     val queue by remember{derivedStateOf{state.value.queue}}
+    val position by remember{derivedStateOf{state.value.index}}
     val history by vm.history.collectAsStateWithLifecycle()
     val liked by vm.liked.collectAsStateWithLifecycle()
     val lists by vm.lists.collectAsStateWithLifecycle()
@@ -137,7 +138,9 @@ fun PlayerDialog(page:String,e:Entry,vm:PlayerModel,state:State<Now>,open:(Strin
                     Text(page,style=title,modifier=Modifier.weight(1f))
                     Press("Закрыть",{open("")}){Icon(Icons.Default.Close,null)}
                 }
-                key(page){LazyColumn(Modifier.fillMaxWidth()){
+                key(page){
+                    val scroll=rememberLazyListState(if(page=="Очередь" && position>1)position else 0)
+                    LazyColumn(Modifier.fillMaxWidth(),state=scroll){
                     when(page){
                         "Ещё"->item{MoreTools(e,vm,open)}
                         "Звук"->item{SoundTools(vm)}
@@ -172,14 +175,19 @@ fun PlayerDialog(page:String,e:Entry,vm:PlayerModel,state:State<Now>,open:(Strin
                         else->{
                             val list=if(page=="История")history else queue
                             if(page=="Очередь")item{
+                                Toggle("Продолжать волну",wave){vm.wave(!wave)}
+                                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                    Text("Трек ${position+1} из ${queue.size}",Modifier.weight(1f),fontSize=14.sp,color=muted)
+                                    Press("Перемешать очередь",vm::shuffleMode){Mode(true,if(shuffle)mint else Color.White)}
+                                }
                                 BasicTextField(name,{name=it.take(56)},singleLine=true,textStyle=LocalTextStyle.current.copy(color=Color.White),cursorBrush=SolidColor(mint),
                                     modifier=Modifier.fillMaxWidth().surface().padding(12.dp),decorationBox={field->Box{if(name.isEmpty())Text("Название плейлиста",color=muted);field()}})
                                 if(name.isNotBlank())Action("Сохранить очередь"){vm.saveQueue(name);name=""}
                             }
-                            itemsIndexed(list){i,t->RowTrack(t,liked.any{it.url==t.url},{
-                                if(page=="История")vm.play(list,i) else vm.jump(i)
-                                open("")
-                            },{vm.like(t)},false,e.url==t.url)}
+                            itemsIndexed(list){i,t->
+                                if(page=="Очередь")QueueTrack(t,i,position,vm){open("")}
+                                else RowTrack(t,liked.any{it.url==t.url},{vm.play(list,i);open("")},{vm.like(t)},false,e.url==t.url)
+                            }
                         }
                     }
                 }}

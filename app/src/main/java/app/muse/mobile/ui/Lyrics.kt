@@ -309,7 +309,7 @@ private fun onlineLyrics(e:Entry):String?{
     val q=Matching.query(e).ifBlank{e.title}.replace(" - "," ")
     val url=okhttp3.HttpUrl.Builder().scheme("https").host("lrclib.net").addPathSegments("api/search")
         .addQueryParameter("q",q).build()
-    val request=okhttp3.Request.Builder().url(url).header("User-Agent","Tumbers/3.1 (Android)").build()
+    val request=okhttp3.Request.Builder().url(url).header("User-Agent","Tumbers/5.0 (Android)").build()
     lyricHttp.newCall(request).execute().use{r->
         if(!r.isSuccessful)return null
         val rows=org.json.JSONArray(r.body?.string()?:"[]")

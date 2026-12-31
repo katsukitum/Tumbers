@@ -160,16 +160,27 @@ fun DailyMix(entries:List<Entry>,play:(List<Entry>)->Unit){
 
 @Composable
 fun PulsePlay(playing:Boolean,tone:Color,action:()->Unit){
-    Box(Modifier.size(78.dp,62.dp).drawBehind{
-        val energy=if(playing).42f else 0f
-        val r=(60+energy*19).dp.toPx()
-        val glow=lerp(tone,Color.White,.14f).copy(alpha=.36f+energy*.40f)
-        drawCircle(Brush.radialGradient(listOf(glow,glow.copy(alpha=glow.alpha*.62f),Color.Transparent),center,r),r)
-    },contentAlignment=Alignment.Center){
-        val label=if(playing)"Пауза" else "Воспроизвести"
-        Box(Modifier.size(78.dp,62.dp).clip(RoundedCornerShape(20.dp)).background(Color.White)
-            .semantics{contentDescription=label}.bounce(label,action),contentAlignment=Alignment.Center){
-            Morph(playing,Color(0xff121212))
+    val form=animateFloatAsState(if(playing)1f else 0f,spring(.72f,330f),label="button")
+    val power=remember{mutableFloatStateOf(0f)}
+    LaunchedEffect(playing){
+        if(!playing){power.floatValue=0f;return@LaunchedEffect}
+        while(isActive){
+            val target=(Bass.rmsEnergy*4f).coerceIn(0f,1f)
+            power.floatValue+=(target-power.floatValue)*.36f
+            delay(32)
         }
+    }
+    val label=if(playing)"Пауза" else "Воспроизвести"
+    Box(Modifier.size(78.dp,68.dp).bounce(label,action).semantics{contentDescription=label}.drawBehind{
+        val f=form.value.coerceIn(0f,1.08f)
+        val energy=power.floatValue
+        val r=(60+energy*21).dp.toPx()
+        val glow=lerp(tone,Color.White,.14f).copy(alpha=.27f+.15f*f+energy*.32f)
+        drawCircle(Brush.radialGradient(listOf(glow,glow.copy(alpha=glow.alpha*.62f),Color.Transparent),center,r),r)
+        val w=(68+6*f).dp.toPx()
+        val corner=(34-9*f).dp.toPx()
+        drawRoundRect(Color.White,Offset(center.x-w/2,0f),androidx.compose.ui.geometry.Size(w,size.height),androidx.compose.ui.geometry.CornerRadius(corner))
+    },contentAlignment=Alignment.Center){
+        Morph(playing,Color(0xff121212))
     }
 }

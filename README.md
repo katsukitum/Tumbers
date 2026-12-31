@@ -4,13 +4,13 @@
 
 **Нативный музыкальный плеер для Android на Kotlin, Jetpack Compose и Media3**
 
-![Version](https://img.shields.io/badge/version-4.0-1ed760?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-5.0-1ed760?style=for-the-badge)
 ![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-3ddc84?style=for-the-badge&logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.1-7f52ff?style=for-the-badge&logo=kotlin&logoColor=white)
 ![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285f4?style=for-the-badge)
-![Tests](https://img.shields.io/badge/Unit%20%26%20UI%20Tests-59%20passed-success?style=for-the-badge)
+![Tests](https://img.shields.io/badge/Unit%20%26%20UI%20Tests-78%20passed-success?style=for-the-badge)
 
-[**Скачать Tumbers 4.0 APK**](https://github.com/katsukitum/Tumbers/releases/latest)
+[**Скачать Tumbers 5.0 APK**](https://github.com/katsukitum/Tumbers/releases/latest)
 
 </div>
 
@@ -94,7 +94,7 @@
   - `playback/` — `PlaybackService`, `LazyAudioSource`, `Continuity`, `Effects`, `RadioQueue`
   - `ui/` — `PlayerScreen`, `PlayerSheet`, `Mix` (3D-волна), `Lyrics`, `VibeSheet`, `Browse` («Умная волна»), `Settings`, `Appearance`
 - `pipe/` — изолированный модуль извлечения аудиопотоков и метаданных с локалью `ru/RU`
-- `app/src/test/` — 59 автоматических тестов (логика, `TroiEngine`, `65/25/10`, фильтрация, граф вкусов, поиск по тексту, кроссфейд, `Claw'd` и полный UI smoke-тест через Robolectric)
+- `app/src/test/` — 78 автоматических тестов (логика, `StreamRouter` / Media3 recovery, `TroiEngine`, `WavePlanner`, `65/25/10`, фильтрация, граф вкусов, поиск по тексту, кроссфейд, `Claw'd` и полные UI smoke-тесты через Robolectric)
 
 ---
 

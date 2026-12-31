@@ -8,6 +8,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import androidx.datastore.preferences.preferencesDataStore
@@ -65,13 +67,13 @@ fun Styled(content:@Composable ()->Unit){
         }}
         Unit
     }}
-    val update=remember{ {c:Color->dynamic=c} }
+    val update=remember{ {c:Color->dynamic=if(c.luminance()<.28f)lerp(c,Color.White,.45f) else c} }
     CompositionLocalProvider(LocalStyle provides style,LocalAccent provides style.color(dynamic),LocalSave provides save,LocalArtColor provides update,content=content)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Option(label:String,values:List<String>,index:Int,change:(Int)->Unit){
+internal fun Option(label:String,values:List<String>,index:Int,change:(Int)->Unit){
     Text(label,fontWeight=FontWeight.ExtraBold)
     FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
         values.forEachIndexed{i,name->

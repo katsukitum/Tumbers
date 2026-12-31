@@ -207,6 +207,13 @@ object TasteEngine {
      * -15 to track (eternal ban), -5 to artist.
      * 2 consecutive skips of the same artist -> auto-hide artist permanently.
      */
+    // A quick skip should influence this session without permanently hiding the artist.
+    fun onQuickSkip(state:TasteState,entry:Entry,nowMs:Long=System.currentTimeMillis()):TasteState{
+        val artist=entry.artistKey()
+        if(artist.isBlank())return state
+        return state.copy(artists=bump(state.artists,artist,-2),artistUpdatedAt=state.artistUpdatedAt+(artist to nowMs))
+    }
+
     fun onSkipOrDislike(state:TasteState,entry:Entry,nowMs:Long=System.currentTimeMillis()):TasteState{
         val a=entry.artistKey()
         val sameArtist=a.isNotBlank() && a==state.consecutiveSkipsArtist

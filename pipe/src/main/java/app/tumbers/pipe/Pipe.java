@@ -62,6 +62,13 @@ public final class Pipe {
         search.fetchPage();
         return hits(search.getInitialPage().getItems(),kind);
     }
+    // Only catalogue metadata. This path never opens the actual media.
+    public static List<Hit> related(String url)throws Exception{
+        var item=NewPipe.getServiceByUrl(url).getStreamExtractor(url);
+        item.fetchPage();
+        var rows=item.getRelatedItems();
+        return rows==null?Collections.emptyList():hits(rows.getItems(),"Track");
+    }
     public static List<Hit> expand(String url,boolean artist)throws Exception{
         var service=NewPipe.getServiceByUrl(url);
         if(artist){

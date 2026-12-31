@@ -85,6 +85,7 @@ fun PlayerSheet(now:Now,e:Entry,vm:PlayerModel,state:State<Now>,opening:MutableF
     val setAccent=LocalArtColor.current
     val timer by Sleep.deadline.collectAsStateWithLifecycle()
     val repeat by vm.repeat.collectAsStateWithLifecycle()
+    val recovering by PlaybackReport.recovering.collectAsStateWithLifecycle()
 
     val scope=rememberCoroutineScope()
     var colors by remember{mutableStateOf(Tones())}
@@ -121,6 +122,7 @@ fun PlayerSheet(now:Now,e:Entry,vm:PlayerModel,state:State<Now>,opening:MutableF
         val clock=timeline(state,e.url,showFull && now.playing)
         val song=rememberSongText(e,showFull && (style.lyrics||onlyText))
         val preview=style.lyrics && song.lines.isNotEmpty() && maxHeight>465.dp
+        val roomForNext=maxHeight>=695.dp && !preview && density.fontScale<=1.2f
         val room by animateDpAsState(if(preview)421.dp else 350.dp,tween(320),label="lyric space")
         val stage=minOf((maxWidth-32.dp).coerceAtLeast(0.dp),(maxHeight-room).coerceAtLeast(0.dp))
         val artSize=minOf(maxWidth-(if(style.cover==3)12.dp else 52.dp),(if(style.cover==3 && style.ring==2)minOf(stage+20.dp,(maxHeight-room).coerceAtLeast(0.dp)) else stage)*when{style.ring==2->1f;style.cover !in 1..2->.65f;else->.81f}).coerceAtLeast(0.dp)
@@ -132,16 +134,29 @@ fun PlayerSheet(now:Now,e:Entry,vm:PlayerModel,state:State<Now>,opening:MutableF
             clip=true
         }.anchoredDraggable(drag,Orientation.Vertical,enabled=!onlyText)){
             if(showMini){
-                Box(Modifier.fillMaxWidth().padding(horizontal=16.dp).height(62.dp).clip(tile).background(lerp(ink,purple,.56f))){
+                Box(Modifier.fillMaxWidth().padding(horizontal=16.dp).height(62.dp).clip(tile).background(Brush.horizontalGradient(listOf(lerp(Color(0xff171822),accent,.42f),lerp(Color(0xff121622),secondary,.31f)))).border(1.dp,Color.White.copy(.14f),tile)){
                     Row(Modifier.fillMaxSize().graphicsLayer{alpha=(1f-2*progress()).coerceIn(0f,1f)}
                         .bounce("Развернуть"){settle(true)}.padding(start=61.dp,end=6.dp),verticalAlignment=Alignment.CenterVertically){
                         Column(Modifier.weight(1f)){
                             Name(e.title)
-                            Text(if(now.loading)"Загрузка…" else e.by,fontSize=11.sp,color=Color.White.copy(.8f),maxLines=1)
+                            Text(if(recovering)"Восстанавливаем звук…" else if(now.loading)"Загрузка…" else e.by,fontSize=12.sp,fontWeight=FontWeight.Medium,color=Color.White.copy(.8f),maxLines=1)
                         }
-                        Press("Назад",vm::previous){Glyph("prev",Color.White.copy(.57f))}
-                        Press("Пуск или пауза",vm::uiToggle){Morph(now.playing,Color.White)}
-                        Press("Далее",vm::next){Glyph("next",Color.White.copy(.57f))}
+                        Press(if(liked)"Убрать лайк" else "Лайк",like){
+                            Icon(if(liked)Icons.Default.Favorite else Icons.Default.FavoriteBorder,null,Modifier.size(21.dp),tint=if(liked)mint else Color.White)
+                        }
+                        Press("Пуск или пауза",vm::uiToggle){
+                            Morph(now.intended,Color.White)
+                            if(now.loading||recovering)CircularProgressIndicator(Modifier.size(34.dp),color=Color.White,strokeWidth=1.5.dp)
+                        }
+                        Press("Далее",vm::next,Modifier.size(40.dp)){Glyph("next",Color.White)}
+                    }
+                    Canvas(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal=14.dp).height(2.dp)){
+                        val s=state.value
+                        val length=s.duration.takeIf{it>0}?:return@Canvas
+                        fun line(time:Long,color:Color)=drawRect(color,size=Size(size.width*(time.toFloat()/length).coerceIn(0f,1f),size.height))
+                        line(length,Color.White.copy(.13f))
+                        line(s.buffered,Color.White.copy(.22f))
+                        line(s.position,Color.White)
                     }
                 }
             }
@@ -151,7 +166,8 @@ fun PlayerSheet(now:Now,e:Entry,vm:PlayerModel,state:State<Now>,opening:MutableF
                 }
                 Column(Modifier.fillMaxSize().graphicsLayer{alpha=face*((progress()-.35f)/.65f).coerceIn(0f,1f)}
                     .padding(horizontal=16.dp).padding(bottom=8.dp),horizontalAlignment=Alignment.CenterHorizontally){
-                    PlayerHeader(false,{settle(false)}){sheet="Очередь"}
+                    val wave by vm.waveActive.collectAsStateWithLifecycle()
+                    PlayerHeader(false,{settle(false)},{sheet="Очередь"},wave)
                     Orbit(stage,now.playing,accent)
                     TrackTitle(e,now.loading,vm,liked,like)
                     Spacer(Modifier.weight(1f))
@@ -162,11 +178,25 @@ fun PlayerSheet(now:Now,e:Entry,vm:PlayerModel,state:State<Now>,opening:MutableF
                     Row(Modifier.fillMaxWidth().height(68.dp),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically){
                         Reject(e,vm)
                         Press("Назад",vm::previous){Box(Modifier.scale(1.17f)){Glyph("prev")}}
-                        PulsePlay(now.playing,glow,vm::uiToggle)
+                        Box(contentAlignment=Alignment.Center){
+                            PulsePlay(now.intended,glow,vm::uiToggle)
+                            if(now.loading||recovering)CircularProgressIndicator(Modifier.size(54.dp),color=Color.Black.copy(.55f),strokeWidth=2.dp)
+                        }
                         Press("Далее",vm::next){Box(Modifier.scale(1.17f)){Glyph("next")}}
                         Press("Повтор",vm::repeatMode){Mode(false,if(repeat==0)Color.White else mint);if(repeat==1)Text("1",fontSize=9.sp,color=mint)}
                     }
                     Spacer(Modifier.weight(.85f))
+                    val shuffle by vm.shuffle.collectAsStateWithLifecycle()
+                    if(roomForNext){
+                        val nextIndex=when{
+                            repeat==1->now.index
+                            shuffle->vm.sessionPlayer?.nextMediaItemIndex?:-1
+                            now.index<now.queue.lastIndex->now.index+1
+                            repeat==2->0
+                            else->-1
+                        }
+                        now.queue.getOrNull(nextIndex)?.let{next->NextPeek(next){sheet="Очередь"}}
+                    }
                     Row(Modifier.fillMaxWidth().height(60.dp).clip(RoundedCornerShape(22.dp)).background(Color.White.copy(.07f))
                         .border(1.dp,Color.White.copy(.08f),RoundedCornerShape(22.dp)),horizontalArrangement=Arrangement.SpaceEvenly,verticalAlignment=Alignment.CenterVertically){
                         Press("Текст песни",{sheet="Текст песни"}){ToolIcon("lyrics")}
@@ -199,6 +229,24 @@ fun PlayerSheet(now:Now,e:Entry,vm:PlayerModel,state:State<Now>,opening:MutableF
         }
     }
     if(sheet.isNotBlank() && !onlyText)PlayerDialog(sheet,e,vm,state){sheet=it}
+}
+
+@Composable
+private fun NextPeek(entry:Entry,open:()->Unit){
+    Row(Modifier.fillMaxWidth().padding(horizontal=6.dp).clip(RoundedCornerShape(14.dp))
+        .bounce("Смотреть очередь",open).padding(horizontal=6.dp).height(50.dp),
+        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+        Text("Далее",fontSize=12.sp,color=Color.White.copy(.65f),fontWeight=FontWeight.Bold)
+        AnimatedContent(entry,Modifier.weight(1f),label="next",transitionSpec={
+            (fadeIn(tween(190))+slideInVertically{it/3}) togetherWith fadeOut(tween(140))
+        }){item->
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
+                Cover(item,Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)))
+                Text(item.title+"  ·  "+item.by,fontSize=13.sp,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
+        }
+        Icon(Icons.Default.KeyboardArrowRight,null,Modifier.size(20.dp),tint=Color.White.copy(.65f))
+    }
 }
 
 @Composable fun Heart(liked:Boolean,like:()->Unit,tint:Color){

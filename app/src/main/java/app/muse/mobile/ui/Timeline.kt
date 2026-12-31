@@ -123,9 +123,11 @@ fun TrackRail(state:State<Now>,clock:MutableFloatState,seek:(Long)->Unit){
         val ghost=Color.White.copy(.20f)
         when(style){
             0->{
-                val h=(10+3*a).dp.toPx()
+                val h=(4+4*a).dp.toPx()
                 fun bar(c:Color)=drawRoundRect(c,Offset(0f,y-h/2),Size(w,h),CornerRadius(h/2))
                 bar(ghost)
+                val buffered=w*(state.value.buffered.toFloat()/duration.coerceAtLeast(1)).coerceIn(0f,1f)
+                clipRect(right=buffered){bar(Color.White.copy(.23f))}
                 clipRect(right=x){bar(Color.White)}
             }
             1->{
@@ -155,7 +157,11 @@ fun TrackRail(state:State<Now>,clock:MutableFloatState,seek:(Long)->Unit){
                 drawPath(path,Color.White,style=Stroke(3.dp.toPx(),cap=StrokeCap.Round,join=StrokeJoin.Round))
             }
         }
-        if(a>0f || style==2)drawCircle(Color.White,((if(style==2)5f else 0f)+a*5f).dp.toPx(),Offset(x,y))
+        if(a>0f || style!=1){
+            val knob=Offset(x,y)
+            if(a>0f)drawCircle(Color.White.copy(.14f*a),15.dp.toPx(),knob)
+            drawCircle(Color.White,((if(style!=1)4f else 0f)+a*4f).dp.toPx(),knob)
+        }
     }
     val seconds by remember(id,duration){derivedStateOf{(fraction()*duration).toLong()/1000}}
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){

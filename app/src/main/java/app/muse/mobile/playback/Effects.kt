@@ -19,6 +19,44 @@ internal fun crossfadeGain(remainingMs:Long,crossfadeSec:Int):Float{
     return (remainingMs/window).coerceIn(0.08f,1f)
 }
 
+/** Only this mixer writes the player's volume. Effects multiply the listener's chosen level. */
+internal object PlaybackGain {
+    val level=MutableStateFlow(1f)
+    var pause=1f
+    var sleep=1f
+    fun mixed(transition:Float)=(level.value*pause*sleep*transition).coerceIn(0f,1f)
+    fun bind(player:ExoPlayer,scope:CoroutineScope,options:android.content.SharedPreferences){
+        level.value=options.getFloat("playerGain",1f).coerceIn(0f,1f)
+        pause=1f
+        sleep=1f
+        var fadeIn=false
+        player.addListener(object:Player.Listener{
+            override fun onMediaItemTransition(mediaItem:MediaItem?,reason:Int){
+                fadeIn=reason==Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
+                player.volume=mixed(if(fadeIn && options.getInt("crossfade",3)>0).1f else 1f)
+            }
+        })
+        scope.launch{
+            while(isActive){
+                val sec=options.getInt("crossfade",3).coerceIn(0,8)
+                val pos=player.currentPosition
+                if(pos>=minOf(2,sec)*1000L)fadeIn=false
+                val rem=player.duration-pos
+                val transition=when{
+                    sec==0 || Sleep.deadline.value!=0L || player.duration<30000->1f
+                    fadeIn->(pos/(minOf(2,sec)*1000f)).coerceIn(.1f,1f)
+                    player.hasNextMediaItem() && player.repeatMode!=Player.REPEAT_MODE_ONE &&
+                        rem in 0..sec*1000L ->crossfadeGain(rem,sec)
+                    else->1f
+                }
+                val next=mixed(transition)
+                if(kotlin.math.abs(player.volume-next)>.001f || next==0f && player.volume!=0f)player.volume=next
+                delay(if(transition<1f || sleep<1f || pause<1f || player.isPlaying && rem in 0..(sec+1)*1000L)25 else 110)
+            }
+        }
+    }
+}
+
 object Sleep {
     // -1 ends on the current item, 0 cancels, positive values use elapsed realtime.
     val deadline=MutableStateFlow(0L)
@@ -37,26 +75,23 @@ object Sleep {
                 val atEnd=end<0
                 val startItem=player.currentMediaItemIndex
                 if(atEnd)player.pauseAtEndOfMediaItems=true
-                var initial:Float?=null
+
                 try{
                     while(isActive){
                         if(atEnd && (player.currentMediaItemIndex!=startItem || player.playbackState==Player.STATE_ENDED))break
                         if(atEnd && (!player.isPlaying || player.duration<=0)){
-                            initial?.let{player.volume=it};initial=null
+                            PlaybackGain.sleep=1f
                             delay(200);continue
                         }
                         val remaining=if(atEnd)((player.duration-player.currentPosition)/player.playbackParameters.speed).toLong()
                             else end-SystemClock.elapsedRealtime()
                         if(remaining<=if(atEnd)60L else 0L){player.pause();break}
-                        if(remaining<=3000){
-                            val base=initial?:player.volume.also{initial=it}
-                            player.volume=base*fadeGain(remaining)
-                        }else initial?.let{player.volume=it;initial=null}
+                        PlaybackGain.sleep=fadeGain(remaining)
                         delay(if(remaining<=3300)40L else 350L)
                     }
                     deadline.compareAndSet(end,0L)
                 }finally{
-                    initial?.let{player.volume=it}
+                    PlaybackGain.sleep=1f
                     if(atEnd)player.pauseAtEndOfMediaItems=false
                 }
             }

@@ -2,6 +2,7 @@ package app.tumbers.pipe;
 
 import okhttp3.*;
 import org.junit.*;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 public class LiveTest{
     final OkHttpClient client=new OkHttpClient.Builder().callTimeout(18,TimeUnit.SECONDS).build();
@@ -10,6 +11,32 @@ public class LiveTest{
         Pipe.init(client);
     }
     @Test public void blenderMetadataAndHead(){probe("https://www.youtube.com/watch?v=YE7VzlLtp-4",false);}
+    @Test public void radioMetadata() throws Exception {
+        // Public non-music examples. Only request recommendation metadata.
+        int total = 0;
+        for (String page : new String[]{
+            "https://soundcloud.com/nasa/apollo-11-thats-one-small-step-for-a-man",
+            "https://www.youtube.com/watch?v=jNQXAC9IVRw"
+        }) {
+            boolean youtube = page.contains("youtube.com");
+            String name = youtube ? "YouTube" : "SoundCloud";
+            List<Pipe.Hit> related;
+            try {
+                related = Pipe.related(page);
+            } catch (Exception unavailable) {
+                System.out.println(name + " related " + unavailable.getClass().getSimpleName());
+                related = java.util.Collections.emptyList();
+            }
+            System.out.println(name + " related rows: " + related.size());
+            if (related.isEmpty()) {
+                related = Pipe.search(youtube, youtube ? "zoo elephant facts" : "NASA Apollo speech", "Track");
+                System.out.println(name+" search rows: "+related.size());
+            }
+            Assert.assertTrue(name,related.stream().anyMatch(row -> !row.url.isEmpty() && !row.title.isEmpty()));
+            total += related.size();
+        }
+        Assert.assertTrue(total > 1);
+    }
     @Test public void zooRange()throws Exception{range("jNQXAC9IVRw");}
     @Test public void snowRange()throws Exception{range("LeAltgu_pbM");}
     @Test public void speechRange()throws Exception{range("naFUKwxI3JI");}

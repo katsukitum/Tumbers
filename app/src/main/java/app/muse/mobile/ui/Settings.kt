@@ -122,8 +122,8 @@ fun Settings(vm:PlayerModel){
     Group("Аудио и качество"){
         Text("Приоритет битрейта",fontWeight=FontWeight.ExtraBold)
         Chips(listOf("Максимальный","Экономия трафика"),if(low)1 else 0){vm.quality(it==1)}
-        Text("Действует, если в потоке есть несколько аудиодорожек разного качества.",fontSize=12.sp,color=muted)
-        Text("DJ-кроссфейд  ·  ${if(crossfade==0)"Выкл." else "$crossfade сек"}",fontWeight=FontWeight.ExtraBold,modifier=Modifier.padding(top=6.dp))
+        Text("Применяется к доступным вариантам качества со следующего трека.",fontSize=12.sp,color=muted)
+        Text("Плавный переход  ·  ${if(crossfade==0)"Выкл." else "$crossfade сек"}",fontWeight=FontWeight.ExtraBold,modifier=Modifier.padding(top=6.dp))
         Slider(
             value=crossfade.toFloat(),
             onValueChange={vm.setCrossfade(it.roundToInt())},
@@ -141,7 +141,7 @@ fun Settings(vm:PlayerModel){
     }
 
     Group("Кэш и память"){
-        Toggle("Автоматически сохранять лайки в офлайн-кэш",autoCache){vm.option("autoCacheLikes",vm.autoCacheLikes)}
+        Toggle("Кэшировать избранные файлы с устройства",autoCache){vm.option("autoCacheLikes",vm.autoCacheLikes)}
         Setting("Обложки",size)
         Setting("Ссылки","Известных адресов для очистки — "+vm.linkCount()+". Размер в байтах недоступен.")
         if(!busy)Pill("Очистить кэш"){confirm=true}

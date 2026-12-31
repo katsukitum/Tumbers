@@ -46,6 +46,7 @@ import androidx.media3.common.C
 
 @Composable
 fun TrackTitle(e:Entry,loading:Boolean,vm:PlayerModel,liked:Boolean,like:()->Unit){
+    val recovering by PlaybackReport.recovering.collectAsStateWithLifecycle()
     val jobs by vm.transfers.collectAsStateWithLifecycle()
     val progress=jobs[e.url]
     val saved=remember(e.url,progress){vm.cached(e.url)}
@@ -72,7 +73,7 @@ fun TrackTitle(e:Entry,loading:Boolean,vm:PlayerModel,liked:Boolean,like:()->Uni
         },label="title"){track->
             Column{
                 Text(track.title,Modifier.basicMarquee(),style=title.copy(fontSize=22.sp),maxLines=1)
-                Text(if(loading)"Загрузка…" else track.by,fontSize=14.sp,maxLines=1,color=Color(0xffa1a1aa),overflow=TextOverflow.Ellipsis)
+                Text(if(recovering)"Восстанавливаем звук…" else if(loading)"Загрузка…" else track.by,fontSize=14.sp,maxLines=1,color=Color(0xffa1a1aa),overflow=TextOverflow.Ellipsis)
             }
         }
         val tint=mint
@@ -131,7 +132,7 @@ fun SoundTools(vm:PlayerModel){
 fun MoreTools(e:Entry,vm:PlayerModel,open:(String)->Unit){
     val player=vm.sessionPlayer?:return
     val context=LocalContext.current
-    var volume by remember{mutableFloatStateOf(player.volume)}
+    val volume by app.muse.mobile.playback.PlaybackGain.level.collectAsStateWithLifecycle()
     val format=player.currentTracks.groups.firstOrNull{it.type==C.TRACK_TYPE_AUDIO && it.isSelected}?.let{group->
         (0 until group.length).firstOrNull{group.isTrackSelected(it)}?.let(group::getTrackFormat)
     }
@@ -143,7 +144,7 @@ fun MoreTools(e:Entry,vm:PlayerModel,open:(String)->Unit){
     val rate=format?.bitrate?.takeIf{it>0}?.let{" · "+it/1000+" кбит/с"}.orEmpty()
     Column(Modifier.fillMaxWidth().background(Color.White.copy(.065f),RoundedCornerShape(20.dp)).padding(16.dp)){
         Row{Text("Громкость Tumbers",Modifier.weight(1f),fontWeight=FontWeight.Bold);Text((volume*100).roundToInt().toString()+"%")}
-        Fader(volume,0f..1f){volume=it;player.volume=it}
+        Fader(volume,0f..1f,vm::setVolume)
     }
     Row(Modifier.fillMaxWidth().padding(vertical=18.dp)){
         Text("Качество звука",Modifier.weight(1f),color=muted)
@@ -188,7 +189,7 @@ fun ArtistTracks(e:Entry,vm:PlayerModel,open:(String)->Unit){
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
             Box(Modifier.clip(CircleShape).background(mint).bounce("Слушать волну артиста"){
                 val list=songs.orEmpty().ifEmpty{listOf(e)}
-                vm.play(list,0);vm.startWave(list.first());open("")
+                vm.wave(true);vm.playRadio(list.first());open("")
             }.padding(horizontal=18.dp,vertical=11.dp)){
                 Text("Слушать волну артиста",color=ink,fontWeight=FontWeight.Black,fontSize=13.sp)
             }
